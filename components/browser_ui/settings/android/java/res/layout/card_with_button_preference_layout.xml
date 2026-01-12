@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2024 The Chromium Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+
+<!-- Layout used by CardWithButtonPreference for the widget style. -->
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!--
+    We use a nested layout in order to have a background on the preference with correct margin.
+    -->
+    <LinearLayout style="@style/PreferenceLayout"
+        android:id="@+id/card_layout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginVertical="@dimen/card_with_button_pref_vertical_padding"
+        android:layout_marginHorizontal="@dimen/card_with_button_pref_horizontal_padding"
+        android:orientation="vertical"
+        android:background="@drawable/rounded_corner_card">
+
+    <!--TODO: crbug.com/437874404: Use ConstraintLayout instead of TableLayout. -->
+        <TableLayout
+            android:layout_height="wrap_content"
+            android:layout_width="match_parent"
+            android:stretchColumns="1">
+
+            <TableRow>
+                <org.chromium.ui.widget.ChromeImageView
+                    android:id="@+id/icon"
+                    android:layout_width="@dimen/card_with_button_pref_icon_size"
+                    android:layout_height="@dimen/card_with_button_pref_icon_size"
+                    android:layout_marginEnd="@dimen/card_with_button_pref_icon_margin_right"
+                    android:gravity="center_vertical"
+                    android:scaleType="centerCrop"
+                    android:importantForAccessibility="no"
+                    android:pivotX="20"
+                    android:pivotY="20"
+                    android:scaleX="2"
+                    android:scaleY="2"
+                    android:layout_column="0"/>
+
+                <TextView
+                    android:id="@android:id/title"
+                    android:layout_height="wrap_content"
+                    android:layout_width="0dp"
+                    android:minHeight="@dimen/card_with_button_pref_icon_size"
+                    android:layout_marginBottom="@dimen/card_with_button_pref_title_padding_bottom"
+                    android:gravity="center_vertical"
+                    style="@style/PreferenceTitle"
+                    android:layout_column="1" />
+            </TableRow>
+
+            <TableRow>
+                <org.chromium.ui.widget.TextViewWithLeading
+                    android:id="@android:id/summary"
+                    android:layout_height="wrap_content"
+                    android:layout_width="0dp"
+                    android:layout_marginBottom="@dimen/card_with_button_pref_summary_padding_bottom"
+                    style="@style/PreferenceSummary"
+                    android:layout_column="1"/>
+            </TableRow>
+
+        </TableLayout>
+
+        <org.chromium.ui.widget.ButtonCompat
+            android:id="@+id/card_button"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:layout_gravity="end"
+            android:focusable="true"
+            style="@style/FilledButton" />
+
+    </LinearLayout>
+</FrameLayout>
