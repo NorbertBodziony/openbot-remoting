@@ -1,0 +1,22 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//remoting/remoting_options.gni")
+
+# QuickDesk 所有目标（顶层组）
+group("quickdesk_all") {
+  deps = []
+  
+  if (!is_chromeos && enable_remoting_host) {
+    if (is_win) {
+      deps += [
+        "//remoting/quickdesk/host:quickdesk_host",
+        "//remoting/quickdesk/host:quickdesk_host_uiaccess",
+      ]
+    } else {
+      # Mac/Linux 使用 remote_assistance_host（暂时保留原名）
+      deps += [ "//remoting/quickdesk/host:remote_assistance_host" ]
+    }
+  }
+}

@@ -37,6 +37,9 @@ group("remoting_all") {
       if (is_win) {
         deps += [ "//remoting/host/it2me:remote_assistance_host_uiaccess" ]
       }
+
+      # quickdesk.
+      deps += [ "//remoting/quickdesk:quickdesk_all" ]
     }
 
     if (is_linux) {

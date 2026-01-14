@@ -95,6 +95,7 @@ source_set("host_main_headers") {
     "//remoting/host/win:remoting_core",
     "//remoting/host/win:remoting_desktop",
     "//remoting/host/win:remoting_me2me_host",
+    "//remoting/quickdesk/host:main_headers",
   ]
   sources = [
     "host_export.h",
