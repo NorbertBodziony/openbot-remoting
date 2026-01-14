@@ -20,13 +20,12 @@
 #include "remoting/base/session_policies.h"
 #include "remoting/host/chromeos/chromeos_enterprise_params.h"
 #include "remoting/host/host_status_observer.h"
-#include "remoting/quickdesk/host/quickdesk_confirmation_dialog.h"
-#include "remoting/quickdesk/host/quickdesk_confirmation_dialog_proxy.h"
-#include "remoting/quickdesk/host/quickdesk_constants.h"
-#include "remoting/quickdesk/host/reconnect_params.h"
 #include "remoting/host/register_support_host_request.h"
 #include "remoting/protocol/errors.h"
 #include "remoting/protocol/validating_authenticator.h"
+#include "remoting/quickdesk/host/quickdesk_confirmation_dialog.h"
+#include "remoting/quickdesk/host/quickdesk_constants.h"
+#include "remoting/quickdesk/host/reconnect_params.h"
 #include "remoting/signaling/signal_strategy.h"
 
 namespace remoting {
@@ -263,7 +262,9 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   int failed_login_attempts_ = 0;
 
   std::unique_ptr<QuickDeskConfirmationDialogFactory> confirmation_dialog_factory_;
-  std::unique_ptr<QuickDeskConfirmationDialogProxy> confirmation_dialog_proxy_;
+  // TODO: Replace with Qt IPC-based confirmation dialog
+  // std::unique_ptr<QuickDeskConfirmationDialogProxy>
+  // confirmation_dialog_proxy_;
 
   // Indicates whether the session policies can still change. Once the session
   // has connected, any changes to the session policies will disconnect the

@@ -39,8 +39,7 @@ source_set("helpers") {
 source_set("common") {
   sources = [
     "quickdesk_confirmation_dialog.h",
-    "quickdesk_confirmation_dialog_proxy.cc",
-    "quickdesk_confirmation_dialog_proxy.h",
+    "quickdesk_confirmation_dialog_stub.cc",
     "quickdesk_host.cc",
     "quickdesk_host.h",
     "quickdesk_native_messaging_host.cc",
@@ -54,24 +53,7 @@ source_set("common") {
     "//remoting/base:session_policies",
   ]
 
-  if (is_linux) {
-    sources += [ "quickdesk_confirmation_dialog_linux.cc" ]
-  }
-
-  if (is_chromeos) {
-    sources += [
-      "quickdesk_confirmation_dialog_chromeos.cc",
-      "quickdesk_confirmation_dialog_chromeos.h",
-    ]
-  }
-
-  if (is_mac) {
-    sources += [ "quickdesk_confirmation_dialog_mac.mm" ]
-  }
-
-  if (is_win) {
-    sources += [ "quickdesk_confirmation_dialog_win.cc" ]
-  }
+  # Platform-specific dialog implementations removed - will use Qt for UI
 
   configs += [
     "//build/config/compiler:wexit_time_destructors",
@@ -103,65 +85,13 @@ source_set("common") {
     "//services/network/public/cpp",
   ]
 
-  if (is_linux) {
-    deps += [
-      "//build/config/linux/gtk",
-      "//remoting/host/linux:platform_impls",
-      "//ui/base",
-
-      # GTK pulls pangoft2, which requires HarfBuzz symbols. When linking
-      # our own HarfBuzz avoid mixing symbols from system HarfBuzz and
-      # our own through the indirect dependency to harfbuzz-ng here.
-      "//third_party/harfbuzz-ng",
-    ]
-  }
-  if (is_chromeos) {
-    deps += [
-      "//chromeos/ui/vector_icons",
-      "//remoting/host/chromeos",
-      "//remoting/host/chromeos:features",
-      "//remoting/host/chromeos:host_event_reporter_impl",
-      "//ui/message_center",
-      "//ui/message_center/public/cpp",
-    ]
-  }
-  if (is_mac) {
-    deps += [ "//ui/base" ]
-  }
+  # Platform-specific UI dependencies removed - Qt will handle all UI
+  # Linux/Mac: No longer need GTK/Cocoa for native dialogs
   if (is_win) {
     deps += [
       "//remoting/host/win",
       "//remoting/host/win:elevated_native_messaging_host",
     ]
-  }
-}
-
-if (is_chromeos) {
-  source_set("chrome_os_host") {
-    sources = [
-      "quickdesk_native_messaging_host_allowed_origins.h",
-      "quickdesk_native_messaging_host_ash.cc",
-      "quickdesk_native_messaging_host_ash.h",
-      "quickdesk_native_messaging_host_chromeos.cc",
-      "quickdesk_native_messaging_host_chromeos.h",
-    ]
-
-    deps = [
-      ":common",
-      "//extensions/browser/api/messaging:native_messaging",
-      "//remoting/base",
-      "//remoting/host:common",
-      "//remoting/host:enterprise_params",
-      "//remoting/host/chromeos:browser_interop",
-      "//remoting/host/chromeos:features",
-      "//remoting/host/mojom",
-      "//remoting/host/native_messaging",
-      "//skia",
-    ]
-
-    if (use_ozone) {
-      deps += [ "//ui/ozone" ]
-    }
   }
 }
 
@@ -190,15 +120,14 @@ if (!is_chromeos && enable_remoting_host) {
       "//remoting/host/native_messaging",
       "//remoting/proto",
       "//third_party/webrtc_overrides:webrtc_component",
-      "//ui/gfx",
     ]
 
+    # Platform-specific non-UI dependencies only
     if (is_linux && remoting_use_x11) {
       defines = [ "REMOTING_USE_X11" ]
+      # X11 event handling still needed for input injection
       deps += [
-        "//build/config/linux/gtk",
         "//ui/events/platform/x11",
-        "//ui/gtk:gtk_config",
       ]
     }
 
