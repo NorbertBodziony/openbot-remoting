@@ -15,8 +15,8 @@ group("quickdesk_all") {
         "//remoting/quickdesk/host:quickdesk_host_uiaccess",
       ]
     } else {
-      # Mac/Linux 使用 remote_assistance_host（暂时保留原名）
-      deps += [ "//remoting/quickdesk/host:remote_assistance_host" ]
+      # Mac/Linux 使用 quickdesk_host
+      deps += [ "//remoting/quickdesk/host:quickdesk_host" ]
     }
   }
 }

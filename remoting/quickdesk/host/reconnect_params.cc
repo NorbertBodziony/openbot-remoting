@@ -7,7 +7,7 @@
 #include "base/check.h"
 #include "base/logging.h"
 #include "base/uuid.h"
-#include "remoting/quickdesk/host/it2me_constants.h"
+#include "remoting/quickdesk/host/quickdesk_constants.h"
 #include "remoting/signaling/signaling_id_util.h"
 
 namespace remoting {
