@@ -43,6 +43,10 @@ extern const char kUseElevatedHost[];
 extern const char kIceConfig[];
 extern const char kAuthorizedHelper[];
 extern const char kIsCorpUser[];
+// QuickDesk specific parameters for custom signaling server
+extern const char kSignalingServerUrl[];
+extern const char kDeviceId[];
+extern const char kAccessCodeValue[];
 // Response sent back to the client after the Connect message has been handled.
 extern const char kConnectResponse[];
 

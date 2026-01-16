@@ -1,0 +1,38 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//remoting/remoting_options.gni")
+
+# QuickDesk 自定义信令策略
+source_set("quickdesk_signal_strategy") {
+  sources = [
+    "quickdesk_network_service.cc",
+    "quickdesk_network_service.h",
+    "quickdesk_signal_strategy.cc",
+    "quickdesk_signal_strategy.h",
+    "webrtc_jingle_converter.cc",
+    "webrtc_jingle_converter.h",
+  ]
+
+  deps = [
+    "//base",
+    "//base:i18n",
+    "//mojo/public/cpp/bindings",
+    "//mojo/public/cpp/system",
+    "//net",
+    "//remoting/base",
+    "//remoting/proto/ftl/v1:ftl_messages",
+    "//remoting/protocol",
+    "//remoting/signaling",
+    "//services/network:network_service",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+    "//third_party/libjingle_xmpp:rtc_xmllite",
+    "//url",
+  ]
+
+  visibility = [
+    "//remoting/quickdesk/host:*",
+  ]
+}

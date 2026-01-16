@@ -32,9 +32,7 @@ namespace remoting {
 
 class ChromotingHost;
 class ChromotingHostContext;
-class CorpHostStatusLogger;
 class DesktopEnvironmentFactory;
-class FtlSignalingConnector;
 class HostEventLogger;
 class HostEventReporter;
 class HostStatusMonitor;
@@ -68,10 +66,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
 
     // Only set when FTL signaling is being used.
     std::string ftl_device_id;
-
-    // Indicates whether the user is a corp user and corp flows need to be used
-    // instead of the external ones.
-    bool is_corp_user = false;
   };
 
   using CreateDeferredConnectContext =
@@ -229,7 +223,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   std::unique_ptr<ChromotingHostContext> host_context_;
   base::WeakPtr<QuickDeskHost::Observer> observer_;
   std::unique_ptr<SignalStrategy> signal_strategy_;
-  std::unique_ptr<FtlSignalingConnector> ftl_signaling_connector_;
   std::unique_ptr<OAuthTokenGetter> api_token_getter_;
 
   QuickDeskHostState state_ = QuickDeskHostState::kDisconnected;
@@ -252,11 +245,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   std::unique_ptr<HostEventReporter> host_event_reporter_;
   HostEventReporterFactory host_event_reporter_factory_;
 #endif  // BUILDFLAG(IS_CHROMEOS)
-
-  bool use_corp_session_authz_ = false;
-
-  // Only set if |use_corp_session_authz_| is true.
-  std::unique_ptr<CorpHostStatusLogger> corp_host_status_logger_;
 
   std::unique_ptr<ChromotingHost> host_;
   int failed_login_attempts_ = 0;

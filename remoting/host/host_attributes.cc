@@ -97,12 +97,18 @@ std::string GetHostAttributes() {
   GetD3DCapabilities(&result);
   result.push_back("Win10+");
 
-  // TODO(crbug.com/40752360): Remove this and/or the entire HostAttributes
-  // class so we can remove //remoting/host:common from //media/gpu's visibility
-  // list.
+  // IMPORTANT: InitializeMediaFoundation() performs blocking file I/O and
+  // must not be called on threads that disallow blocking (e.g., network
+  // thread). This has been disabled to prevent crashes in scenarios where
+  // GetHostAttributes() is called from the network thread.
+  //
+  // TODO(crbug.com/40752360): Consider moving this initialization to a
+  // background thread or removing the HostExperimentSessionPlugin dependency.
+#if 0
   if (media::InitializeMediaFoundation()) {
     result.push_back("HWEncoder");
   }
+#endif
 #elif BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
   result.push_back("HWEncoder");
 #endif

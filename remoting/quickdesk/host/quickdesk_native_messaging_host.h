@@ -32,6 +32,7 @@ namespace remoting {
 class ChromotingHostContext;
 class ElevatedNativeMessagingHost;
 class PolicyWatcher;
+class QuickDeskNetworkService;
 
 // Implementation of the native messaging host process.
 class QuickDeskNativeMessagingHost : public QuickDeskHost::Observer,
@@ -111,6 +112,7 @@ class QuickDeskNativeMessagingHost : public QuickDeskHost::Observer,
   raw_ptr<Client> client_ = nullptr;
   std::unique_ptr<ChromotingHostContext> host_context_;
   std::unique_ptr<QuickDeskHostFactory> factory_;
+  std::unique_ptr<QuickDeskNetworkService> network_service_;
   scoped_refptr<QuickDeskHost> quickdesk_host_;
 
   // Token getters below are only used when native signaling is used.

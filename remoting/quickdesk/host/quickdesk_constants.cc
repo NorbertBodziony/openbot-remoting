@@ -21,6 +21,10 @@ const char kUseElevatedHost[] = "useElevatedHost";
 const char kIceConfig[] = "iceConfig";
 const char kAuthorizedHelper[] = "authorizedHelper";
 const char kIsCorpUser[] = "isCorpUser";
+// QuickDesk specific parameters for custom signaling server
+const char kSignalingServerUrl[] = "signalingServerUrl";
+const char kDeviceId[] = "deviceId";
+const char kAccessCodeValue[] = "accessCodeValue";
 const char kConnectResponse[] = "connectResponse";
 
 const char kHostStateChangedMessage[] = "hostStateChanged";

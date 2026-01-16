@@ -38,6 +38,7 @@
 #include "remoting/base/logging.h"
 #include "remoting/base/oauth_token_getter_proxy.h"
 #include "remoting/base/passthrough_oauth_token_getter.h"
+#include "remoting/quickdesk/signaling/quickdesk_network_service.h"
 #include "remoting/host/base/host_exit_codes.h"
 #include "remoting/host/chromeos/chromeos_enterprise_params.h"
 #include "remoting/host/chromoting_host_context.h"
@@ -46,6 +47,7 @@
 #include "remoting/quickdesk/host/quickdesk_constants.h"
 #include "remoting/quickdesk/host/quickdesk_helpers.h"
 #include "remoting/quickdesk/host/quickdesk_host.h"
+#include "remoting/quickdesk/signaling/quickdesk_signal_strategy.h"
 #include "remoting/host/native_messaging/native_messaging_helpers.h"
 #include "remoting/host/policy_watcher.h"
 #include "remoting/host/remoting_register_support_host_request.h"
@@ -107,33 +109,28 @@ CreateNativeSignalingDeferredConnectContext(
     base::WeakPtr<OAuthTokenGetter> signaling_token_getter,
     base::WeakPtr<OAuthTokenGetter> api_token_getter,
     const std::string& ftl_device_id,
-    bool is_corp_user,
     ChromotingHostContext* host_context) {
   std::string device_id =
       ftl_device_id.empty() ? base::Uuid::GenerateRandomV4().AsLowercaseString()
                             : ftl_device_id;
   auto connection_context =
       std::make_unique<QuickDeskHost::DeferredConnectContext>();
-  connection_context->is_corp_user = is_corp_user;
+  
+  // QuickDesk doesn't use FTL or Corp signaling
   connection_context->signal_strategy = std::make_unique<FtlSignalStrategy>(
       std::make_unique<OAuthTokenGetterProxy>(signaling_token_getter,
                                               oauth_token_getter_task_runner),
       host_context->url_loader_factory(),
       std::make_unique<FtlSupportHostDeviceIdProvider>(device_id));
   connection_context->ftl_device_id = std::move(device_id);
-  if (is_corp_user) {
-    connection_context->register_request =
-        std::make_unique<CorpRegisterSupportHostRequest>(
-            std::make_unique<OAuthTokenGetterProxy>(
-                api_token_getter, oauth_token_getter_task_runner),
+  
+  // Use standard (non-corp) registration
+  connection_context->register_request =
+      std::make_unique<RemotingRegisterSupportHostRequest>(
+          std::make_unique<OAuthTokenGetterProxy>(
+              api_token_getter, oauth_token_getter_task_runner),
             host_context->url_loader_factory());
-  } else {
-    connection_context->register_request =
-        std::make_unique<RemotingRegisterSupportHostRequest>(
-            std::make_unique<OAuthTokenGetterProxy>(
-                api_token_getter, oauth_token_getter_task_runner),
-            host_context->url_loader_factory());
-  }
+  
   connection_context->signaling_token_getter =
       std::make_unique<OAuthTokenGetterProxy>(signaling_token_getter,
                                               oauth_token_getter_task_runner);
@@ -155,6 +152,11 @@ QuickDeskNativeMessagingHost::QuickDeskNativeMessagingHost(
       factory_(std::move(factory)),
       policy_watcher_(std::move(policy_watcher)) {
   weak_ptr_ = weak_factory_.GetWeakPtr();
+
+  // Create QuickDeskNetworkService for WebSocket support
+  network_service_ = std::make_unique<QuickDeskNetworkService>(
+      host_context_->network_task_runner());
+  LOG(INFO) << "QuickDeskNetworkService created";
 
   // The policy watcher runs on the |file_task_runner| but we want to run the
   // callbacks on |task_runner| so we use a shim to post them to it.
@@ -212,9 +214,12 @@ void QuickDeskNativeMessagingHost::Start(Client* client) {
   DCHECK(task_runner()->BelongsToCurrentThread());
   client_ = client;
 #if !BUILDFLAG(IS_CHROMEOS)
-  log_message_handler_ = std::make_unique<LogMessageHandler>(
-      base::BindRepeating(&QuickDeskNativeMessagingHost::SendMessageToClient,
-                          base::Unretained(this)));
+  // QuickDesk: Disable LogMessageHandler to avoid pipe buffer deadlock
+  // Logs will go to stderr/file instead of being sent through the pipe
+  // log_message_handler_ = std::make_unique<LogMessageHandler>(
+  //     base::BindRepeating(&QuickDeskNativeMessagingHost::SendMessageToClient,
+  //                         base::Unretained(this)));
+  LOG(INFO) << "LogMessageHandler disabled - logs will go to stderr/file";
 #endif  // !BUILDFLAG(IS_CHROMEOS)
 }
 
@@ -322,7 +327,42 @@ void QuickDeskNativeMessagingHost::ProcessConnect(base::Value::Dict message,
 #endif
 
   QuickDeskHost::CreateDeferredConnectContext create_connection_context;
-  if (!username.empty()) {
+  
+  // Check if QuickDesk custom signaling parameters are provided
+  const std::string* signaling_server_url = message.FindString(kSignalingServerUrl);
+  const std::string* device_id = message.FindString(kDeviceId);
+  const std::string* access_code = message.FindString(kAccessCode);
+
+  if (signaling_server_url && device_id && access_code) {
+    // Use QuickDesk custom signaling
+    LOG(INFO) << "Using QuickDesk custom signaling server: " << *signaling_server_url
+              << ", device_id: " << *device_id;
+    
+    std::string url = *signaling_server_url;
+    std::string id = *device_id;
+    std::string code = *access_code;
+
+    // Capture network_service pointer for use in lambda
+    QuickDeskNetworkService* network_service_ptr = network_service_.get();
+
+    create_connection_context = base::BindOnce(
+        [](const std::string& signaling_url, const std::string& dev_id,
+           const std::string& acc_code,
+           QuickDeskNetworkService* network_service,
+           ChromotingHostContext* host_context)
+            -> std::unique_ptr<QuickDeskHost::DeferredConnectContext> {
+          auto context =
+              std::make_unique<QuickDeskHost::DeferredConnectContext>();
+          context->signal_strategy = std::make_unique<QuickDeskSignalStrategy>(
+              host_context->network_task_runner(),
+              network_service->network_context(), signaling_url, dev_id,
+              acc_code);
+          return context;
+        },
+        std::move(url), std::move(id), std::move(code),
+        base::Unretained(network_service_ptr));
+  } else if (!username.empty()) {
+    // Use default Google FTL signaling
     signaling_token_getter_.set_username(username);
     api_token_getter_.set_username(username);
     std::string* signaling_access_token =
@@ -348,13 +388,13 @@ void QuickDeskNativeMessagingHost::ProcessConnect(base::Value::Dict message,
     if (reconnect_params.has_value()) {
       ftl_device_id = reconnect_params->ftl_device_id;
     }
-    bool is_corp_user = message.FindBool(kIsCorpUser).value_or(false);
     create_connection_context = base::BindOnce(
         &CreateNativeSignalingDeferredConnectContext, task_runner(),
         signaling_token_getter_.GetWeakPtr(), api_token_getter_.GetWeakPtr(),
-        ftl_device_id, is_corp_user);
+        ftl_device_id);
   } else {
-    LOG(ERROR) << kUserName << " not found in request.";
+    LOG(ERROR) << "Neither QuickDesk signaling parameters nor " << kUserName 
+               << " found in request.";
   }
   if (!create_connection_context) {
     SendErrorAndExit(std::move(response), ErrorCode::INVALID_STATE);
