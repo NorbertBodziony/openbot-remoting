@@ -25,13 +25,6 @@ class SharedURLLoaderFactory;
 
 namespace remoting {
 
-namespace apis::v1 {
-class GetManagedChromeOsHostResponse;
-class HostInfo;
-}  // namespace apis::v1
-
-class DirectoryServiceClient;
-class OAuthTokenGetter;
 class ClientStatusObserver;
 
 namespace protocol {
@@ -91,10 +84,6 @@ class QuickDeskClient : public SignalStrategy::Listener,
   bool OnSignalStrategyIncomingStanza(
       const jingle_xmpp::XmlElement* stanza) override;
 
-  void OnGetManagedChromeOsHostRetrieved(
-      const HttpStatus& status,
-      std::unique_ptr<apis::v1::GetManagedChromeOsHostResponse> response);
-
   void StartConnection();
   void RunQuitClosure();
 
@@ -104,18 +93,6 @@ class QuickDeskClient : public SignalStrategy::Listener,
   base::OnceClosure quit_closure_;
   base::ObserverList<ClientStatusObserver> observers_;
 
-  // Used to provide an OAuth access token for service requests. Since a raw *
-  // is passed around, this field should be destroyed after the service clients.
-  std::unique_ptr<OAuthTokenGetter> oauth_token_getter_;
-
-  // Used to retrieve details about the remote host to connect to.
-  std::unique_ptr<DirectoryServiceClient> directory_service_client_;
-
-  // Information about the remote host being connected to.
-  std::unique_ptr<apis::v1::HostInfo> chrome_os_host_;
-
-  // TODO: joedow - |Move FtlSignalingConnector| from //remoting/host into
-  // //remoting/signaling so it can be used in the client.
   std::unique_ptr<SignalStrategy> signal_strategy_;
 
   // |frame_consumer_| must outlive |video_renderer_|.

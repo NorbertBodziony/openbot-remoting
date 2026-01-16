@@ -17,16 +17,15 @@
 #include "base/notimplemented.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
+#include "base/uuid.h"
 #include "components/webrtc/thread_wrapper.h"
-#include "remoting/base/directory_service_client.h"
 #include "remoting/base/oauth_token_info.h"
-#include "remoting/base/passthrough_oauth_token_getter.h"
 #include "remoting/quickdesk/client/common/client_status_observer.h"
 #include "remoting/quickdesk/client/common/frame_consumer_wrapper.h"
 #include "remoting/quickdesk/client/common/logging.h"
+#include "remoting/quickdesk/signaling/quickdesk_network_service.h"
+#include "remoting/quickdesk/signaling/quickdesk_signal_strategy.h"
 #include "remoting/proto/control.pb.h"
-#include "remoting/proto/remoting/v1/host_info.pb.h"
-#include "remoting/proto/remoting/v1/remote_support_host_messages.pb.h"
 #include "remoting/protocol/chromium_port_allocator_factory.h"
 #include "remoting/protocol/chromium_socket_factory.h"
 #include "remoting/protocol/client_authentication_config.h"
@@ -42,11 +41,10 @@
 #include "remoting/protocol/transport.h"
 #include "remoting/protocol/transport_context.h"
 #include "remoting/protocol/webrtc_connection_to_host.h"
-#include "remoting/signaling/ftl_client_uuid_device_id_provider.h"
-#include "remoting/signaling/ftl_signal_strategy.h"
 #include "remoting/signaling/signaling_address.h"
 #include "remoting/signaling/signaling_id_util.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 #include "third_party/webrtc/api/video_codecs/sdp_video_format.h"
 
 namespace remoting {
@@ -76,59 +74,33 @@ void QuickDeskClient::StartSession(std::string_view support_access_code,
                                   OAuthTokenInfo oauth_token_info) {
   CHECK(!session_manager_);
   CHECK_EQ(support_access_code.length(), 12UL);
-  CHECK_GT(oauth_token_info.access_token().length(), 0UL);
-  CHECK_GT(oauth_token_info.user_email().length(), 0UL);
 
   host_id_ = support_access_code.substr(0, 7);
   // Though the host-side impl generates a 5 digit 'secret', the authenticator
   // considers the full 12-digit access code to be the secret.
   host_secret_ = support_access_code;
-
-  // TODO: joedow - If we need to support sessions > 1 hour, we will need to
-  // provide a method for refreshing the access token.
   oauth_token_info_ = std::move(oauth_token_info);
-  oauth_token_getter_ =
-      std::make_unique<PassthroughOAuthTokenGetter>(oauth_token_info_);
-  directory_service_client_ = std::make_unique<DirectoryServiceClient>(
-      oauth_token_getter_.get(), url_loader_factory_);
 
-  // base::Unretained is sound because this instance owns the service client
-  // and callbacks will not be run after destruction.
-  CLIENT_LOG << "Retrieving host information for id: " << host_id_;
-  directory_service_client_->GetManagedChromeOsHost(
-      host_id_,
-      base::BindOnce(&QuickDeskClient::OnGetManagedChromeOsHostRetrieved,
-                     base::Unretained(this)));
-}
-
-void QuickDeskClient::OnGetManagedChromeOsHostRetrieved(
-    const HttpStatus& status,
-    std::unique_ptr<apis::v1::GetManagedChromeOsHostResponse> response) {
-  if (!status.ok()) {
-    LOG(ERROR) << "Failed to retrieve host information. code: "
-               << static_cast<int>(status.error_code())
-               << ", message: " << status.error_message();
-    RunQuitClosure();
-    return;
-  }
-
-  if (!response->has_chrome_os_host()) {
-    LOG(ERROR) << "Directory response did not include a chrome_os_host value";
-    RunQuitClosure();
-    return;
-  }
-
-  chrome_os_host_.reset(response->release_chrome_os_host());
-  if (!chrome_os_host_->has_ftl_id()) {
-    LOG(ERROR) << "Directory response did not include an ftl_id value";
-    RunQuitClosure();
-    return;
-  }
-
-  CLIENT_LOG << "Initializing signaling...";
-  signal_strategy_ = std::make_unique<FtlSignalStrategy>(
-      std::make_unique<PassthroughOAuthTokenGetter>(oauth_token_info_),
-      url_loader_factory_, std::make_unique<FtlClientUuidDeviceIdProvider>());
+  // QuickDesk: Use custom WebSocket signaling instead of FTL
+  // TODO(quickdesk): Make signaling_server_url configurable via command line
+  CLIENT_LOG << "Initializing QuickDesk signaling for host: " << host_id_;
+  
+  // Create NetworkContext for WebSocket connections
+  // Use current task runner as network task runner
+  auto network_task_runner = base::SingleThreadTaskRunner::GetCurrentDefault();
+  auto network_service = std::make_unique<QuickDeskNetworkService>(network_task_runner);
+  
+  // Generate client ID
+  std::string client_id = "client_" + base::Uuid::GenerateRandomV4().AsLowercaseString();
+  
+  // Create QuickDesk signal strategy
+  signal_strategy_ = std::make_unique<QuickDeskSignalStrategy>(
+      network_task_runner,
+      network_service->network_context(),
+      "ws://localhost:8080",  // TODO: Make configurable
+      client_id,
+      std::string(support_access_code));
+  
   signal_strategy_->AddListener(this);
   signal_strategy_->Connect();
 }
@@ -136,12 +108,13 @@ void QuickDeskClient::OnGetManagedChromeOsHostRetrieved(
 void QuickDeskClient::StartConnection() {
   CLIENT_LOG << "Creating transport context...";
   webrtc::ThreadWrapper::EnsureForCurrentMessageLoop();
+  
+  // QuickDesk: Use simple ICE config without OAuth
   scoped_refptr<protocol::TransportContext> transport_context =
       new protocol::TransportContext(
           std::make_unique<protocol::ChromiumPortAllocatorFactory>(),
           webrtc::ThreadWrapper::current()->SocketServer(),
-          std::make_unique<protocol::IceConfigFetcherDefault>(
-              url_loader_factory_, oauth_token_getter_.get()),
+          nullptr,  // No ICE config fetcher for QuickDesk
           protocol::TransportRole::CLIENT);
   // WebrtcVideoRendererAdapter only supports I420 so we request AV1-Profile0.
   transport_context->set_preferred_video_format(
@@ -156,7 +129,8 @@ void QuickDeskClient::StartConnection() {
   session_manager_->set_protocol_config(std::move(protocol_config));
 
   CLIENT_LOG << "Creating session...";
-  auto host_signaling_id = NormalizeSignalingId(chrome_os_host_->ftl_id());
+  // QuickDesk: Use host_id as signaling ID
+  std::string host_signaling_id = host_id_ + "@quickdesk.local";
   protocol::ClientAuthenticationConfig client_auth_config = {};
   client_auth_config.host_id = host_id_;
   client_auth_config.fetch_secret_callback = base::BindRepeating(

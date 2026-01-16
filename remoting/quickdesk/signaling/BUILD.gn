@@ -34,5 +34,7 @@ source_set("quickdesk_signal_strategy") {
 
   visibility = [
     "//remoting/quickdesk/host:*",
+    "//remoting/quickdesk/client/common:*",
+    "//remoting/quickdesk/client/cli:*",
   ]
 }

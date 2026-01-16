@@ -23,7 +23,11 @@ source_set("common") {
     "//remoting/proto/remoting/v1:host_info_proto",
     "//remoting/proto/remoting/v1:remote_support_host_messages",
     "//remoting/protocol",
+    "//remoting/quickdesk/signaling:quickdesk_signal_strategy",
     "//remoting/signaling",
+    "//services/network:network_service",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
     "//third_party/protobuf:protobuf_lite",
     "//third_party/webrtc_overrides:webrtc_component",
   ]
