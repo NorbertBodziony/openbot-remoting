@@ -14,7 +14,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
 #include "remoting/base/http_status.h"
-#include "remoting/base/oauth_token_info.h"
 #include "remoting/protocol/client_stub.h"
 #include "remoting/protocol/connection_to_host.h"
 #include "remoting/signaling/signal_strategy.h"

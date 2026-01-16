@@ -36,8 +36,6 @@ class DesktopEnvironmentFactory;
 class HostEventLogger;
 class HostEventReporter;
 class HostStatusMonitor;
-class OAuthTokenGetter;
-class RegisterSupportHostRequest;
 class RsaKeyPair;
 
 namespace protocol {
@@ -52,24 +50,11 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
     DeferredConnectContext();
     ~DeferredConnectContext();
 
-    std::unique_ptr<RegisterSupportHostRequest> register_request;
     std::unique_ptr<SignalStrategy> signal_strategy;
     
     // QuickDesk: Store device_id and access_code for authentication
     std::string device_id;
     std::string access_code;
-
-    // `signaling_token_getter_` is used for signaling, which may require a
-    // non-CRD token scope, while `api_token_getter_` is used for all other
-    // services, which require a CRD token scope.
-    // `signaling_token_getter` isn't really used by QuickDeskHost, since
-    // `signal_strategy` already takes an `OAuthTokenGetter`. This is mostly for
-    // testing purposes.
-    std::unique_ptr<OAuthTokenGetter> signaling_token_getter;
-    std::unique_ptr<OAuthTokenGetter> api_token_getter;
-
-    // Only set when FTL signaling is being used.
-    std::string ftl_device_id;
   };
 
   using CreateDeferredConnectContext =
@@ -227,7 +212,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   std::unique_ptr<ChromotingHostContext> host_context_;
   base::WeakPtr<QuickDeskHost::Observer> observer_;
   std::unique_ptr<SignalStrategy> signal_strategy_;
-  std::unique_ptr<OAuthTokenGetter> api_token_getter_;
 
   QuickDeskHostState state_ = QuickDeskHostState::kDisconnected;
 
@@ -238,7 +222,7 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   // This is empty if shared secret auth is not supported.
   std::string host_secret_;
 
-  std::string ftl_device_id_;
+  std::string device_id_;  // QuickDesk device ID
   scoped_refptr<RsaKeyPair> host_key_pair_;
   std::unique_ptr<RegisterSupportHostRequest> register_request_;
   std::unique_ptr<DesktopEnvironmentFactory> desktop_environment_factory_;

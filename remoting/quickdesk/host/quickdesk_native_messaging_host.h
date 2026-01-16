@@ -115,13 +115,6 @@ class QuickDeskNativeMessagingHost : public QuickDeskHost::Observer,
   std::unique_ptr<QuickDeskNetworkService> network_service_;
   scoped_refptr<QuickDeskHost> quickdesk_host_;
 
-  // Token getters below are only used when native signaling is used.
-  // `signaling_token_getter_` is used for signaling, which may require a
-  // non-CRD token scope, while `api_token_getter_` is used for all other
-  // services, which require a CRD token scope.
-  PassthroughOAuthTokenGetter signaling_token_getter_;
-  PassthroughOAuthTokenGetter api_token_getter_;
-
 #if !BUILDFLAG(IS_CHROMEOS)
   // Don't install a log message handler on ChromeOS because we run in the
   // browser process and don't want to intercept all its log messages.

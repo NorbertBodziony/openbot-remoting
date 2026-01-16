@@ -19,7 +19,6 @@
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "components/webrtc/thread_wrapper.h"
-#include "remoting/base/oauth_token_info.h"
 #include "remoting/quickdesk/client/common/client_status_observer.h"
 #include "remoting/quickdesk/client/common/frame_consumer_wrapper.h"
 #include "remoting/quickdesk/client/common/logging.h"

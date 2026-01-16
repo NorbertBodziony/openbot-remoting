@@ -36,8 +36,6 @@
 #include "remoting/base/auto_thread_task_runner.h"
 #include "remoting/base/errors.h"
 #include "remoting/base/logging.h"
-#include "remoting/base/oauth_token_getter_proxy.h"
-#include "remoting/base/passthrough_oauth_token_getter.h"
 #include "remoting/quickdesk/signaling/quickdesk_network_service.h"
 #include "remoting/host/base/host_exit_codes.h"
 #include "remoting/host/chromeos/chromeos_enterprise_params.h"
@@ -101,43 +99,6 @@ bool IsValidEmailAddress(const std::string& email) {
   return base::SplitString(email, "@", base::KEEP_WHITESPACE,
                            base::SPLIT_WANT_ALL)
              .size() == 2U;
-}
-
-std::unique_ptr<QuickDeskHost::DeferredConnectContext>
-CreateNativeSignalingDeferredConnectContext(
-    scoped_refptr<base::SequencedTaskRunner> oauth_token_getter_task_runner,
-    base::WeakPtr<OAuthTokenGetter> signaling_token_getter,
-    base::WeakPtr<OAuthTokenGetter> api_token_getter,
-    const std::string& ftl_device_id,
-    ChromotingHostContext* host_context) {
-  std::string device_id =
-      ftl_device_id.empty() ? base::Uuid::GenerateRandomV4().AsLowercaseString()
-                            : ftl_device_id;
-  auto connection_context =
-      std::make_unique<QuickDeskHost::DeferredConnectContext>();
-  
-  // QuickDesk doesn't use FTL or Corp signaling
-  connection_context->signal_strategy = std::make_unique<FtlSignalStrategy>(
-      std::make_unique<OAuthTokenGetterProxy>(signaling_token_getter,
-                                              oauth_token_getter_task_runner),
-      host_context->url_loader_factory(),
-      std::make_unique<FtlSupportHostDeviceIdProvider>(device_id));
-  connection_context->ftl_device_id = std::move(device_id);
-  
-  // Use standard (non-corp) registration
-  connection_context->register_request =
-      std::make_unique<RemotingRegisterSupportHostRequest>(
-          std::make_unique<OAuthTokenGetterProxy>(
-              api_token_getter, oauth_token_getter_task_runner),
-            host_context->url_loader_factory());
-  
-  connection_context->signaling_token_getter =
-      std::make_unique<OAuthTokenGetterProxy>(signaling_token_getter,
-                                              oauth_token_getter_task_runner);
-  connection_context->api_token_getter =
-      std::make_unique<OAuthTokenGetterProxy>(api_token_getter,
-                                              oauth_token_getter_task_runner);
-  return connection_context;
 }
 
 }  // namespace
@@ -372,40 +333,9 @@ void QuickDeskNativeMessagingHost::ProcessConnect(base::Value::Dict message,
         },
         std::move(url), std::move(id), std::move(code),
         base::Unretained(network_service_ptr));
-  } else if (!username.empty()) {
-    // Use default Google FTL signaling
-    signaling_token_getter_.set_username(username);
-    api_token_getter_.set_username(username);
-    std::string* signaling_access_token =
-        message.FindString(kSignalingAccessToken);
-    std::string* api_access_token = message.FindString(kApiAccessToken);
-    if (signaling_access_token && api_access_token) {
-      signaling_token_getter_.set_access_token(*signaling_access_token);
-      api_token_getter_.set_access_token(*api_access_token);
-    } else if (signaling_access_token || api_access_token) {
-      LOG(ERROR) << "The website did not provide both the signaling access "
-                 << "token and the API access token.";
-      SendErrorAndExit(std::move(response), ErrorCode::INVALID_ARGUMENT);
-      return;
-    } else {
-      HOST_LOG << "The website did not provide signaling and API access "
-               << "tokens separately. Will use the same access token for "
-               << "both scenarios.";
-      std::string access_token = ExtractAccessToken(message);
-      signaling_token_getter_.set_access_token(access_token);
-      api_token_getter_.set_access_token(access_token);
-    }
-    std::string ftl_device_id;
-    if (reconnect_params.has_value()) {
-      ftl_device_id = reconnect_params->ftl_device_id;
-    }
-    create_connection_context = base::BindOnce(
-        &CreateNativeSignalingDeferredConnectContext, task_runner(),
-        signaling_token_getter_.GetWeakPtr(), api_token_getter_.GetWeakPtr(),
-        ftl_device_id);
   } else {
-    LOG(ERROR) << "Neither QuickDesk signaling parameters nor " << kUserName 
-               << " found in request.";
+    LOG(ERROR) << "QuickDesk signaling parameters (signalingServerUrl, "
+               << "deviceId, accessCode) are required but not found in request.";
   }
   if (!create_connection_context) {
     SendErrorAndExit(std::move(response), ErrorCode::INVALID_STATE);
@@ -507,10 +437,10 @@ void QuickDeskNativeMessagingHost::ProcessUpdateAccessTokens(
     return;
   }
 
-  signaling_token_getter_.set_access_token(*signaling_access_token);
-  api_token_getter_.set_access_token(*api_access_token);
+  // QuickDesk: OAuth token setters removed - not needed for custom signaling
+  LOG(INFO) << "QuickDesk: OAuth access token update requested but not needed";
 
-  HOST_LOG << "OAuth access tokens updated";
+  HOST_LOG << "QuickDesk: OAuth tokens not used (using custom signaling)";
   SendMessageToClient(std::move(response));
 }
 
