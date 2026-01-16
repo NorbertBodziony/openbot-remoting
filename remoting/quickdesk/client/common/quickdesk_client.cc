@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "remoting/quickdesk/client/common/remoting_client.h"
+#include "remoting/quickdesk/client/common/quickdesk_client.h"
 
 #include <cstdint>
 #include <memory>
@@ -55,7 +55,7 @@ namespace {
 constexpr std::int32_t kMinBitrateBps = 10485760;
 }
 
-RemotingClient::RemotingClient(
+QuickDeskClient::QuickDeskClient(
     base::OnceClosure quit_closure,
     protocol::FrameConsumer* frame_consumer,
     scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory)
@@ -65,14 +65,14 @@ RemotingClient::RemotingClient(
   CHECK(frame_consumer_);
 }
 
-RemotingClient::~RemotingClient() {
+QuickDeskClient::~QuickDeskClient() {
   if (signal_strategy_) {
     signal_strategy_->RemoveListener(this);
   }
   observers_.Notify(&ClientStatusObserver::OnClientDestroyed);
 }
 
-void RemotingClient::StartSession(std::string_view support_access_code,
+void QuickDeskClient::StartSession(std::string_view support_access_code,
                                   OAuthTokenInfo oauth_token_info) {
   CHECK(!session_manager_);
   CHECK_EQ(support_access_code.length(), 12UL);
@@ -97,11 +97,11 @@ void RemotingClient::StartSession(std::string_view support_access_code,
   CLIENT_LOG << "Retrieving host information for id: " << host_id_;
   directory_service_client_->GetManagedChromeOsHost(
       host_id_,
-      base::BindOnce(&RemotingClient::OnGetManagedChromeOsHostRetrieved,
+      base::BindOnce(&QuickDeskClient::OnGetManagedChromeOsHostRetrieved,
                      base::Unretained(this)));
 }
 
-void RemotingClient::OnGetManagedChromeOsHostRetrieved(
+void QuickDeskClient::OnGetManagedChromeOsHostRetrieved(
     const HttpStatus& status,
     std::unique_ptr<apis::v1::GetManagedChromeOsHostResponse> response) {
   if (!status.ok()) {
@@ -133,7 +133,7 @@ void RemotingClient::OnGetManagedChromeOsHostRetrieved(
   signal_strategy_->Connect();
 }
 
-void RemotingClient::StartConnection() {
+void QuickDeskClient::StartConnection() {
   CLIENT_LOG << "Creating transport context...";
   webrtc::ThreadWrapper::EnsureForCurrentMessageLoop();
   scoped_refptr<protocol::TransportContext> transport_context =
@@ -185,7 +185,7 @@ void RemotingClient::StartConnection() {
   connection_->ApplyNetworkSettings(network_settings);
 }
 
-void RemotingClient::StopSession() {
+void QuickDeskClient::StopSession() {
   CLIENT_LOG << "Shutting down connection to host...";
   if (connection_) {
     connection_->Disconnect(ErrorCode::OK);
@@ -203,62 +203,62 @@ void RemotingClient::StopSession() {
   return;
 }
 
-void RemotingClient::AddObserver(ClientStatusObserver* observer) {
+void QuickDeskClient::AddObserver(ClientStatusObserver* observer) {
   observers_.AddObserver(observer);
 }
 
-void RemotingClient::RemoveObserver(ClientStatusObserver* observer) {
+void QuickDeskClient::RemoveObserver(ClientStatusObserver* observer) {
   observers_.RemoveObserver(observer);
 }
 
-base::WeakPtr<RemotingClient> RemotingClient::GetWeakPtr() {
+base::WeakPtr<QuickDeskClient> QuickDeskClient::GetWeakPtr() {
   return weak_factory_.GetWeakPtr();
 }
 
-void RemotingClient::SetCapabilities(
+void QuickDeskClient::SetCapabilities(
     const protocol::Capabilities& capabilities) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::SetPairingResponse(
+void QuickDeskClient::SetPairingResponse(
     const protocol::PairingResponse& pairing_response) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::DeliverHostMessage(
+void QuickDeskClient::DeliverHostMessage(
     const protocol::ExtensionMessage& message) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::SetVideoLayout(const protocol::VideoLayout& layout) {
+void QuickDeskClient::SetVideoLayout(const protocol::VideoLayout& layout) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::SetTransportInfo(
+void QuickDeskClient::SetTransportInfo(
     const protocol::TransportInfo& transport_info) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::SetActiveDisplay(
+void QuickDeskClient::SetActiveDisplay(
     const protocol::ActiveDisplay& active_display) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::InjectClipboardEvent(
+void QuickDeskClient::InjectClipboardEvent(
     const protocol::ClipboardEvent& event) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::SetCursorShape(
+void QuickDeskClient::SetCursorShape(
     const protocol::CursorShapeInfo& cursor_shape) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::SetKeyboardLayout(const protocol::KeyboardLayout& layout) {
+void QuickDeskClient::SetKeyboardLayout(const protocol::KeyboardLayout& layout) {
   NOTIMPLEMENTED();
 }
 
-void RemotingClient::OnConnectionState(protocol::ConnectionToHost::State state,
+void QuickDeskClient::OnConnectionState(protocol::ConnectionToHost::State state,
                                        protocol::ErrorCode error) {
   CLIENT_LOG << "OnConnectionState change: "
              << protocol::ConnectionToHost::StateToString(state);
@@ -277,17 +277,17 @@ void RemotingClient::OnConnectionState(protocol::ConnectionToHost::State state,
   }
 }
 
-void RemotingClient::OnConnectionReady(bool ready) {
-  CLIENT_LOG << "RemotingClient::OnConnectionReady: " << ready;
+void QuickDeskClient::OnConnectionReady(bool ready) {
+  CLIENT_LOG << "QuickDeskClient::OnConnectionReady: " << ready;
 }
 
-void RemotingClient::OnRouteChanged(const std::string& channel_name,
+void QuickDeskClient::OnRouteChanged(const std::string& channel_name,
                                     const protocol::TransportRoute& route) {
   CLIENT_LOG << "Using " << protocol::TransportRoute::GetTypeString(route.type)
              << " connection for " << channel_name << " channel";
 }
 
-void RemotingClient::OnSignalStrategyStateChange(SignalStrategy::State state) {
+void QuickDeskClient::OnSignalStrategyStateChange(SignalStrategy::State state) {
   switch (state) {
     case SignalStrategy::CONNECTING:
       CLIENT_LOG << "Signaling channel is being established.";
@@ -315,12 +315,12 @@ void RemotingClient::OnSignalStrategyStateChange(SignalStrategy::State state) {
   }
 }
 
-bool RemotingClient::OnSignalStrategyIncomingStanza(
+bool QuickDeskClient::OnSignalStrategyIncomingStanza(
     const jingle_xmpp::XmlElement* stanza) {
   return false;
 }
 
-void RemotingClient::RunQuitClosure() {
+void QuickDeskClient::RunQuitClosure() {
   if (quit_closure_) {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, std::move(quit_closure_));

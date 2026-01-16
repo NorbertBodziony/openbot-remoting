@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#ifndef REMOTING_QUICKDESK_CLIENT_COMMON_REMOTING_CLIENT_H_
-#define REMOTING_QUICKDESK_CLIENT_COMMON_REMOTING_CLIENT_H_
+#ifndef REMOTING_QUICKDESK_CLIENT_COMMON_QUICKDESK_CLIENT_H_
+#define REMOTING_QUICKDESK_CLIENT_COMMON_QUICKDESK_CLIENT_H_
 
 #include <memory>
 #include <string>
@@ -41,20 +41,20 @@ class SessionManager;
 class VideoRenderer;
 }  // namespace protocol
 
-// A simple, native chromoting client implementation.
-class RemotingClient : public SignalStrategy::Listener,
-                       public protocol::ConnectionToHost::HostEventCallback,
-                       public protocol::ClientStub {
+// A simple, native QuickDesk client implementation.
+class QuickDeskClient : public SignalStrategy::Listener,
+                        public protocol::ConnectionToHost::HostEventCallback,
+                        public protocol::ClientStub {
  public:
-  RemotingClient(
+  QuickDeskClient(
       base::OnceClosure quit_closure,
       protocol::FrameConsumer* frame_consumer,
       scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory);
 
-  RemotingClient(const RemotingClient&) = delete;
-  RemotingClient& operator=(const RemotingClient&) = delete;
+  QuickDeskClient(const QuickDeskClient&) = delete;
+  QuickDeskClient& operator=(const QuickDeskClient&) = delete;
 
-  ~RemotingClient() override;
+  ~QuickDeskClient() override;
 
   void StartSession(std::string_view support_access_code,
                     OAuthTokenInfo oauth_token_info);
@@ -64,7 +64,7 @@ class RemotingClient : public SignalStrategy::Listener,
   void AddObserver(ClientStatusObserver* observer);
   void RemoveObserver(ClientStatusObserver* observer);
 
-  base::WeakPtr<RemotingClient> GetWeakPtr();
+  base::WeakPtr<QuickDeskClient> GetWeakPtr();
 
  private:
   // ClientStub implementation.
@@ -129,9 +129,9 @@ class RemotingClient : public SignalStrategy::Listener,
   // Used to make service requests.
   scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory_;
 
-  base::WeakPtrFactory<RemotingClient> weak_factory_{this};
+  base::WeakPtrFactory<QuickDeskClient> weak_factory_{this};
 };
 
 }  // namespace remoting
 
-#endif  // REMOTING_QUICKDESK_CLIENT_COMMON_REMOTING_CLIENT_H_
+#endif  // REMOTING_QUICKDESK_CLIENT_COMMON_QUICKDESK_CLIENT_H_

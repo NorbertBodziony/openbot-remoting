@@ -5,11 +5,11 @@
 import("//remoting/remoting_options.gni")
 
 # QuickDesk Client 命令行工具
-executable("remoting_client_main") {
+executable("quickdesk_client_main") {
   sources = [
     "logging_frame_consumer.cc",
     "logging_frame_consumer.h",
-    "remoting_client_main.cc",
+    "quickdesk_client_main.cc",
   ]
 
   deps = [

@@ -13,13 +13,13 @@ group("quickdesk_all") {
       deps += [
         "//remoting/quickdesk/host:quickdesk_host",
         "//remoting/quickdesk/host:quickdesk_host_uiaccess",
-        "//remoting/quickdesk/client/cli:remoting_client_main",
+        "//remoting/quickdesk/client/cli:quickdesk_client_main",
       ]
     } else {
       # Mac/Linux 使用 quickdesk_host
       deps += [ 
         "//remoting/quickdesk/host:quickdesk_host",
-        "//remoting/quickdesk/client/cli:remoting_client_main",
+        "//remoting/quickdesk/client/cli:quickdesk_client_main",
       ]
     }
   }

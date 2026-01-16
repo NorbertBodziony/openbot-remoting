@@ -21,7 +21,7 @@
 #include "remoting/base/url_request_context_getter.h"
 #include "remoting/quickdesk/client/cli/logging_frame_consumer.h"
 #include "remoting/quickdesk/client/common/logging.h"
-#include "remoting/quickdesk/client/common/remoting_client.h"
+#include "remoting/quickdesk/client/common/quickdesk_client.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/transitional_url_loader_factory_owner.h"
 
@@ -74,7 +74,7 @@ int main(int argc, char const* argv[]) {
 
   mojo::core::Init();
   base::SingleThreadTaskExecutor io_task_executor(base::MessagePumpType::IO);
-  base::ThreadPoolInstance::CreateAndStartWithDefaultParams("RemotingClient");
+  base::ThreadPoolInstance::CreateAndStartWithDefaultParams("QuickDeskClient");
 
   scoped_refptr<net::URLRequestContextGetter> url_request_context_getter(
       new remoting::URLRequestContextGetter(io_task_executor.task_runner()));
@@ -82,31 +82,31 @@ int main(int argc, char const* argv[]) {
       url_request_context_getter, /*is_trusted=*/false);
 
   for (auto& code : support_access_codes) {
-    CLIENT_LOG << "Creating remoting client for support host: " << code;
+    CLIENT_LOG << "Creating QuickDesk client for support host: " << code;
 
     base::RunLoop run_loop;
 
     remoting::LoggingFrameConsumer frame_consumer;
 
-    remoting::RemotingClient remoting_client(
+    remoting::QuickDeskClient quickdesk_client(
         base::BindPostTask(io_task_executor.task_runner(),
                            run_loop.QuitClosure()),
         &frame_consumer, url_loader_factory_owner.GetURLLoaderFactory());
 
     CLIENT_LOG << "Starting session for support host: " << code;
-    remoting_client.StartSession(code, {access_token, user_email});
+    quickdesk_client.StartSession(code, {access_token, user_email});
 
     // Allow the client to remain connected for a while before disconnecting.
     io_task_executor.task_runner()->PostDelayedTask(
         FROM_HERE,
-        base::BindOnce(&remoting::RemotingClient::StopSession,
-                       remoting_client.GetWeakPtr()),
+        base::BindOnce(&remoting::QuickDeskClient::StopSession,
+                       quickdesk_client.GetWeakPtr()),
         base::Seconds(20));
 
     CLIENT_LOG << "Running the session for up to 20 seconds...";
     run_loop.Run();
 
-    CLIENT_LOG << "Tearing down remoting client for support host: " << code;
+    CLIENT_LOG << "Tearing down QuickDesk client for support host: " << code;
   }
   // Block until tasks blocking shutdown have completed their execution.
   base::ThreadPoolInstance::Get()->Shutdown();
