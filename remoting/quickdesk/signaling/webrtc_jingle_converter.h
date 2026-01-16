@@ -54,6 +54,9 @@ class WebRtcToJingleConverter {
   std::unique_ptr<jingle_xmpp::XmlElement> ConvertIceCandidateToJingle(
       const base::Value::Dict& webrtc_message);
 
+  // Convert Jingle session-initiate (offer) to WebRTC JSON
+  std::string ConvertJingleOfferToWebRtc(const jingle_xmpp::XmlElement* jingle);
+
   // Convert Jingle session-accept to WebRTC answer
   std::string ConvertJingleAnswerToWebRtc(const jingle_xmpp::XmlElement* jingle);
 

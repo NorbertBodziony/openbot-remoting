@@ -70,36 +70,59 @@ QuickDeskClient::~QuickDeskClient() {
   observers_.Notify(&ClientStatusObserver::OnClientDestroyed);
 }
 
-void QuickDeskClient::StartSession(std::string_view support_access_code,
-                                  OAuthTokenInfo oauth_token_info) {
+void QuickDeskClient::StartSession(const std::string& device_id,
+                                  const std::string& access_code,
+                                  const std::string& server_url) {
   CHECK(!session_manager_);
-  CHECK_EQ(support_access_code.length(), 12UL);
-
-  host_id_ = support_access_code.substr(0, 7);
-  // Though the host-side impl generates a 5 digit 'secret', the authenticator
-  // considers the full 12-digit access code to be the secret.
-  host_secret_ = support_access_code;
-  oauth_token_info_ = std::move(oauth_token_info);
-
-  // QuickDesk: Use custom WebSocket signaling instead of FTL
-  // TODO(quickdesk): Make signaling_server_url configurable via command line
-  CLIENT_LOG << "Initializing QuickDesk signaling for host: " << host_id_;
+  // QuickDesk: No strict length validation
+  // access_code can be the full combined secret (device_id + host_secret)
   
-  // Create NetworkContext for WebSocket connections
-  // Use current task runner as network task runner
+  host_id_ = device_id;
+  // If access_code is already the full secret (device_id + host_secret), use it directly
+  // Otherwise, it's just the host_secret part, so combine it
+  if (access_code.length() > device_id.length() && 
+      access_code.starts_with(device_id)) {
+    // access_code is already the full secret
+    host_secret_ = access_code;
+  } else {
+    // access_code is just the secret part, combine with device_id
+    host_secret_ = device_id + access_code;
+  }
+
+  CLIENT_LOG << "Starting QuickDesk session";
+  CLIENT_LOG << "  Host ID: " << host_id_;
+  CLIENT_LOG << "  Host Secret: " << host_secret_;
+  CLIENT_LOG << "  Server: " << server_url;
+  
+  // Create NetworkContext for WebSocket connections (keep it alive)
   auto network_task_runner = base::SingleThreadTaskRunner::GetCurrentDefault();
-  auto network_service = std::make_unique<QuickDeskNetworkService>(network_task_runner);
+  network_service_ = std::make_unique<QuickDeskNetworkService>(network_task_runner);
   
   // Generate client ID
   std::string client_id = "client_" + base::Uuid::GenerateRandomV4().AsLowercaseString();
+  CLIENT_LOG << "  Client ID: " << client_id;
+  
+  // Build WebSocket URL: ws://server/client/{device_id}/{short_access_code}
+  // Extract short access code from full secret
+  std::string short_access_code;
+  if (host_secret_.length() > device_id.length() && 
+      host_secret_.starts_with(device_id)) {
+    // Extract the short part: host_secret = device_id + short_code
+    short_access_code = host_secret_.substr(device_id.length());
+  } else {
+    short_access_code = host_secret_;
+  }
+  
+  std::string ws_url = server_url + "/client/" + device_id + "/" + short_access_code;
+  CLIENT_LOG << "  WebSocket URL: " << ws_url;
   
   // Create QuickDesk signal strategy
   signal_strategy_ = std::make_unique<QuickDeskSignalStrategy>(
       network_task_runner,
-      network_service->network_context(),
-      "ws://localhost:8080",  // TODO: Make configurable
+      network_service_->network_context(),
+      ws_url,
       client_id,
-      std::string(support_access_code));
+      host_secret_);
   
   signal_strategy_->AddListener(this);
   signal_strategy_->Connect();
@@ -109,6 +132,21 @@ void QuickDeskClient::StartConnection() {
   CLIENT_LOG << "Creating transport context...";
   webrtc::ThreadWrapper::EnsureForCurrentMessageLoop();
   
+  // QuickDesk: Create ICE config with custom TURN server
+  protocol::IceConfig ice_config;
+  ice_config.expiration_time = base::Time::Now() + base::Hours(24);
+  
+  // Add QuickDesk TURN server
+  std::string turn_url = "turn:115.190.196.189:3478";
+  std::string turn_username = "qfturn";
+  std::string turn_password = "iunngalgag";
+  
+  if (ice_config.AddServer(turn_url, turn_username, turn_password)) {
+    CLIENT_LOG << "✅ TURN server configured: " << turn_url;
+  } else {
+    CLIENT_LOG << "⚠️ Failed to add TURN server: " << turn_url;
+  }
+  
   // QuickDesk: Use simple ICE config without OAuth
   scoped_refptr<protocol::TransportContext> transport_context =
       new protocol::TransportContext(
@@ -116,6 +154,13 @@ void QuickDeskClient::StartConnection() {
           webrtc::ThreadWrapper::current()->SocketServer(),
           nullptr,  // No ICE config fetcher for QuickDesk
           protocol::TransportRole::CLIENT);
+  
+  // Set the ICE config with TURN server
+  if (!ice_config.is_null()) {
+    transport_context->set_turn_ice_config(ice_config);
+    CLIENT_LOG << "✅ ICE config applied to transport context";
+  }
+  
   // WebrtcVideoRendererAdapter only supports I420 so we request AV1-Profile0.
   transport_context->set_preferred_video_format(
       webrtc::SdpVideoFormat::AV1Profile0());
@@ -129,8 +174,9 @@ void QuickDeskClient::StartConnection() {
   session_manager_->set_protocol_config(std::move(protocol_config));
 
   CLIENT_LOG << "Creating session...";
-  // QuickDesk: Use host_id as signaling ID
-  std::string host_signaling_id = host_id_ + "@quickdesk.local";
+  // QuickDesk: Use full host signaling address with resource
+  // Format: host_id@quickdesk.local/chromoting_ftl_quickdesk_host
+  std::string host_signaling_id = host_id_ + "@quickdesk.local/chromoting_ftl_quickdesk_host";
   protocol::ClientAuthenticationConfig client_auth_config = {};
   client_auth_config.host_id = host_id_;
   client_auth_config.fetch_secret_callback = base::BindRepeating(

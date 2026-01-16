@@ -26,6 +26,7 @@ class SharedURLLoaderFactory;
 namespace remoting {
 
 class ClientStatusObserver;
+class QuickDeskNetworkService;
 
 namespace protocol {
 class ConnectionToHost;
@@ -49,8 +50,13 @@ class QuickDeskClient : public SignalStrategy::Listener,
 
   ~QuickDeskClient() override;
 
-  void StartSession(std::string_view support_access_code,
-                    OAuthTokenInfo oauth_token_info);
+  // Start a QuickDesk session with the specified host.
+  // device_id: 7-character host device ID
+  // access_code: 5-character access code
+  // server_url: WebSocket signaling server URL (default: ws://localhost:8000)
+  void StartSession(const std::string& device_id,
+                    const std::string& access_code,
+                    const std::string& server_url = "ws://localhost:8000");
 
   void StopSession();
 
@@ -89,10 +95,11 @@ class QuickDeskClient : public SignalStrategy::Listener,
 
   std::string host_id_;
   std::string host_secret_;
-  OAuthTokenInfo oauth_token_info_;
   base::OnceClosure quit_closure_;
   base::ObserverList<ClientStatusObserver> observers_;
 
+  // Network service for WebSocket connections (must outlive signal_strategy_)
+  std::unique_ptr<QuickDeskNetworkService> network_service_;
   std::unique_ptr<SignalStrategy> signal_strategy_;
 
   // |frame_consumer_| must outlive |video_renderer_|.

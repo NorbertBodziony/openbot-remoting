@@ -91,7 +91,9 @@ std::string WebRtcToJingleConverter::ConvertFromJingle(
 
   std::string action = jingle->Attr(jingle_xmpp::QName(kEmptyNamespace, "action"));
 
-  if (action == "session-accept") {
+  if (action == "session-initiate") {
+    return ConvertJingleOfferToWebRtc(jingle);
+  } else if (action == "session-accept") {
     return ConvertJingleAnswerToWebRtc(jingle);
   } else if (action == "transport-info") {
     // transport-info can contain either SDP or ICE candidates
@@ -329,6 +331,65 @@ std::string WebRtcToJingleConverter::ConvertJingleTransportInfoToWebRtc(
   base::JSONWriter::Write(answer_dict, &json_str);
   
   return json_str;
+}
+
+std::string WebRtcToJingleConverter::ConvertJingleOfferToWebRtc(
+    const jingle_xmpp::XmlElement* jingle) {
+  // Extract session ID
+  std::string session_id = jingle->Attr(jingle_xmpp::QName(kEmptyNamespace, "sid"));
+  if (session_id.empty()) {
+    LOG(ERROR) << "No session ID in Jingle offer";
+    return "";
+  }
+  
+  // Store session ID for future use
+  session_id_ = session_id;
+
+  // Find <content> element
+  const jingle_xmpp::XmlElement* content = 
+      jingle->FirstNamed(jingle_xmpp::QName(kJingleNamespace, "content"));
+  
+  if (!content) {
+    LOG(ERROR) << "No <content> in Jingle offer";
+    return "";
+  }
+
+  // Find <transport> element
+  const jingle_xmpp::XmlElement* transport = 
+      content->FirstNamed(jingle_xmpp::QName(kWebrtcTransportNamespace, "transport"));
+  
+  if (!transport) {
+    LOG(ERROR) << "No <transport> in Jingle offer";
+    return "";
+  }
+
+  // Find <session-description> element
+  const jingle_xmpp::XmlElement* session_desc = 
+      transport->FirstNamed(jingle_xmpp::QName(kWebrtcTransportNamespace, "session-description"));
+  
+  if (!session_desc) {
+    LOG(ERROR) << "No <session-description> in Jingle offer";
+    return "";
+  }
+
+  std::string sdp_type = session_desc->Attr(jingle_xmpp::QName(kEmptyNamespace, "type"));
+  std::string sdp = session_desc->BodyText();
+
+  if (sdp.empty()) {
+    LOG(ERROR) << "Empty SDP in Jingle offer";
+    return "";
+  }
+
+  // Build WebRTC JSON
+  base::Value::Dict webrtc_msg;
+  webrtc_msg.Set("type", "offer");
+  webrtc_msg.Set("sdp", sdp);
+  webrtc_msg.Set("from", "client");  // Offer comes from client
+
+  std::string json_output;
+  base::JSONWriter::Write(webrtc_msg, &json_output);
+  
+  return json_output;
 }
 
 std::string WebRtcToJingleConverter::ConvertJingleAnswerToWebRtc(

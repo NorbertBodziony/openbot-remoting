@@ -54,6 +54,10 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
 
     std::unique_ptr<RegisterSupportHostRequest> register_request;
     std::unique_ptr<SignalStrategy> signal_strategy;
+    
+    // QuickDesk: Store device_id and access_code for authentication
+    std::string device_id;
+    std::string access_code;
 
     // `signaling_token_getter_` is used for signaling, which may require a
     // non-CRD token scope, while `api_token_getter_` is used for all other

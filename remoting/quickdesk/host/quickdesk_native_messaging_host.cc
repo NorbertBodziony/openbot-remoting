@@ -331,7 +331,8 @@ void QuickDeskNativeMessagingHost::ProcessConnect(base::Value::Dict message,
   // Check if QuickDesk custom signaling parameters are provided
   const std::string* signaling_server_url = message.FindString(kSignalingServerUrl);
   const std::string* device_id = message.FindString(kDeviceId);
-  const std::string* access_code = message.FindString(kAccessCode);
+  const std::string* access_code =
+      message.FindString(kAccessCodeValue);  // Use kAccessCodeValue for input
 
   if (signaling_server_url && device_id && access_code) {
     // Use QuickDesk custom signaling
@@ -353,10 +354,20 @@ void QuickDeskNativeMessagingHost::ProcessConnect(base::Value::Dict message,
             -> std::unique_ptr<QuickDeskHost::DeferredConnectContext> {
           auto context =
               std::make_unique<QuickDeskHost::DeferredConnectContext>();
+
+          // Build complete WebSocket URL:
+          // ws://server/signal/{device_id}?access_code={code}
+          std::string ws_url =
+              signaling_url + "/signal/" + dev_id + "?access_code=" + acc_code;
+
           context->signal_strategy = std::make_unique<QuickDeskSignalStrategy>(
               host_context->network_task_runner(),
-              network_service->network_context(), signaling_url, dev_id,
-              acc_code);
+              network_service->network_context(), ws_url, dev_id, acc_code);
+
+          // Store device_id and access_code for authentication
+          context->device_id = dev_id;
+          context->access_code = acc_code;
+
           return context;
         },
         std::move(url), std::move(id), std::move(code),

@@ -82,9 +82,10 @@ void QuickDeskSignalStrategy::Connect() {
   LOG(INFO) << "Setting state to CONNECTING";
   SetState(CONNECTING);
 
-  // Create WebSocket URL with access_code parameter
-  GURL ws_url(signaling_server_url_ + "/signal/" + device_id_ + 
-              "?access_code=" + access_code_);
+  // Use signaling_server_url_ directly - it's already a complete URL
+  // Host: ws://localhost:8000/signal/{id}?access_code={code}
+  // Client: ws://localhost:8000/client/{id}/{code}
+  GURL ws_url(signaling_server_url_);
   LOG(INFO) << "Connecting to WebSocket: " << ws_url.spec();
 
   // Prepare traffic annotation
@@ -175,7 +176,7 @@ void QuickDeskSignalStrategy::RemoveListener(Listener* listener) {
 bool QuickDeskSignalStrategy::SendStanza(
     std::unique_ptr<jingle_xmpp::XmlElement> stanza) {
   DCHECK(network_task_runner_->BelongsToCurrentThread());
-  
+
   if (state_ != CONNECTED) {
     LOG(ERROR) << "Cannot send stanza: not connected";
     return false;
@@ -186,38 +187,36 @@ bool QuickDeskSignalStrategy::SendStanza(
     return false;
   }
 
+  // QuickDesk: Synthesize the from attribute, same as FtlSignalStrategy
+  // This is required for proper Jingle message handling
+  stanza->SetAttr(jingle_xmpp::QName(std::string(), "from"), 
+                  local_address_.id());
+
   // Convert stanza to string
   std::string jingle_xml = stanza->Str();
-  LOG(INFO) << "Host sending Jingle stanza: " << jingle_xml.substr(0, 200) << "...";
+  LOG(INFO) << "Sending Jingle XML directly (first 500 chars): " << jingle_xml.substr(0, 500);
 
-  // Convert Jingle XML to WebRTC JSON
-  std::string webrtc_json = converter_->ConvertFromJingle(jingle_xml);
+  // QuickDesk Native: Send Jingle XML directly without conversion
+  // Native Client and Native Host both understand Jingle XML
+  // Web Client support will require conversion, but that's for future
   
-  if (webrtc_json.empty()) {
-    LOG(ERROR) << "Failed to convert Jingle to WebRTC JSON";
-    return false;
-  }
-
-  LOG(INFO) << "Converted to WebRTC JSON: " << webrtc_json.substr(0, 200) << "...";
-
-  // Write to data pipe
   base::span<const uint8_t> data_span(
-      reinterpret_cast<const uint8_t*>(webrtc_json.data()), 
-      webrtc_json.size());
+      reinterpret_cast<const uint8_t*>(jingle_xml.data()), 
+      jingle_xml.size());
   size_t actually_written_bytes = 0;
   MojoResult result = send_stream_->WriteData(
       data_span,
       MOJO_WRITE_DATA_FLAG_NONE,
       actually_written_bytes);
 
-  if (result != MOJO_RESULT_OK || actually_written_bytes != webrtc_json.size()) {
+  if (result != MOJO_RESULT_OK || actually_written_bytes != jingle_xml.size()) {
     LOG(ERROR) << "Failed to write to send stream: " << result;
     return false;
   }
 
   websocket_->SendMessage(network::mojom::WebSocketMessageType::TEXT,
-                          webrtc_json.size());
-  LOG(INFO) << "WebRTC JSON sent via SendStanza successfully";
+                          jingle_xml.size());
+  LOG(INFO) << "Jingle XML sent successfully";
   return true;
 }
 
@@ -411,21 +410,12 @@ void QuickDeskSignalStrategy::OnWebSocketConnected() {
 
 void QuickDeskSignalStrategy::OnWebSocketMessage(const std::string& message) {
   DCHECK(network_task_runner_->BelongsToCurrentThread());
-  LOG(INFO) << "Received WebRTC message: " << message.substr(0, 100) << "...";
+  LOG(INFO) << "Received Jingle XML (first 500 chars): " << message.substr(0, 500);
 
-  // Convert WebRTC JSON to Jingle XML
-  std::string jingle_xml = converter_->ConvertToJingle(message);
-  
-  if (jingle_xml.empty()) {
-    LOG(ERROR) << "Failed to convert WebRTC message to Jingle";
-    return;
-  }
-
-  LOG(INFO) << "Converted to Jingle XML: " << jingle_xml.substr(0, 200) << "...";
-
+  // QuickDesk Native: Receive Jingle XML directly without conversion
   // Parse XML element
   std::unique_ptr<jingle_xmpp::XmlElement> stanza(
-      jingle_xmpp::XmlElement::ForStr(jingle_xml));
+      jingle_xmpp::XmlElement::ForStr(message));
   
   if (!stanza) {
     LOG(ERROR) << "Failed to parse Jingle XML";
@@ -446,7 +436,7 @@ void QuickDeskSignalStrategy::OnWebSocketMessage(const std::string& message) {
   if (!handled) {
     ftl::ChromotingMessage chromoting_message;
     auto* xmpp_msg = chromoting_message.mutable_xmpp();
-    xmpp_msg->set_stanza(jingle_xml);
+    xmpp_msg->set_stanza(message);  // Use original message (Jingle XML)
 
     ftl::Id sender_id;
     sender_id.set_id("client@quickdesk.local");

@@ -2,114 +2,136 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include <string_view>
+#include <iostream>
+#include <memory>
 
 #include "base/at_exit.h"
 #include "base/command_line.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
+#include "base/message_loop/message_pump_type.h"
+#include "base/run_loop.h"
+#include "base/task/single_thread_task_executor.h"
+#include "base/task/thread_pool/thread_pool_instance.h"
+#include "base/threading/thread.h"
 #if BUILDFLAG(IS_LINUX)
 #include "base/linux_util.h"
 #endif
-#include "base/message_loop/message_pump_type.h"
-#include "base/run_loop.h"
-#include "base/strings/string_split.h"
-#include "base/task/bind_post_task.h"
-#include "base/task/single_thread_task_executor.h"
-#include "base/task/thread_pool/thread_pool_instance.h"
 #include "mojo/core/embedder/embedder.h"
-#include "net/url_request/url_request_context_getter.h"
-#include "remoting/base/url_request_context_getter.h"
+#include "mojo/core/embedder/scoped_ipc_support.h"
+#include "net/base/network_change_notifier.h"
+#include "remoting/base/logging.h"
 #include "remoting/quickdesk/client/cli/logging_frame_consumer.h"
-#include "remoting/quickdesk/client/common/logging.h"
 #include "remoting/quickdesk/client/common/quickdesk_client.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
-#include "services/network/transitional_url_loader_factory_owner.h"
+#include "services/network/public/cpp/weak_wrapper_shared_url_loader_factory.h"
 
-int main(int argc, char const* argv[]) {
-  base::AtExitManager exitManager;
+#define CLIENT_LOG LOG(INFO)
+
+namespace {
+
+void PrintUsage() {
+  std::cerr << "QuickDesk Client - Native Chromium Remoting Client\n\n"
+            << "Usage:\n"
+            << "  quickdesk_client_main.exe --device-id=<id> --access-code=<code> [options]\n\n"
+            << "Required Arguments:\n"
+            << "  --device-id=<id>         7-character device ID (e.g., test123)\n"
+            << "  --access-code=<code>     5-character access code (e.g., 12345)\n\n"
+            << "Optional Arguments:\n"
+            << "  --server-url=<url>       Signaling server URL\n"
+            << "                           (default: ws://localhost:8000)\n"
+            << "  --v=<level>              Logging verbosity level (0-3)\n"
+            << "  --vmodule=<module>=<level>\n"
+            << "                           Per-module verbose level\n\n"
+            << "Example:\n"
+            << "  quickdesk_client_main.exe --device-id=abc1234 --access-code=56789\n"
+            << std::endl;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  base::AtExitManager exit_manager;
+
+  // Initialize CommandLine first
   base::CommandLine::Init(argc, argv);
-
-  logging::LoggingSettings settings;
-  settings.logging_dest =
-      logging::LOG_TO_SYSTEM_DEBUG_LOG | logging::LOG_TO_STDERR;
-  logging::InitLogging(settings);
-
   auto* command_line = base::CommandLine::ForCurrentProcess();
 
-  constexpr std::string_view kSupportAccessCodeSwitch = "support_access_code";
-  constexpr std::string_view kAccessTokenSwitch = "access_token";
-  constexpr std::string_view kUserEmailSwitch = "user_email";
-
-  if (!command_line->HasSwitch(kSupportAccessCodeSwitch)) {
-    LOG(ERROR) << kSupportAccessCodeSwitch << " arg is missing";
-  } else if (!command_line->HasSwitch(kAccessTokenSwitch)) {
-    LOG(ERROR) << kAccessTokenSwitch << " arg is missing";
-  } else if (!command_line->HasSwitch(kUserEmailSwitch)) {
-    LOG(ERROR) << kUserEmailSwitch << " arg is missing";
+  // Parse command line arguments
+  std::string device_id = command_line->GetSwitchValueASCII("device-id");
+  std::string access_code = command_line->GetSwitchValueASCII("access-code");
+  std::string server_url = command_line->GetSwitchValueASCII("server-url");
+  
+  if (server_url.empty()) {
+    server_url = "ws://localhost:8000";
   }
 
-  std::vector<std::string> support_access_codes = base::SplitString(
-      command_line->GetSwitchValueASCII(kSupportAccessCodeSwitch), ",",
-      base::KEEP_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
-  auto access_token = command_line->GetSwitchValueASCII(kAccessTokenSwitch);
-  auto user_email = command_line->GetSwitchValueASCII(kUserEmailSwitch);
-
-  if (support_access_codes.empty() || access_token.empty() ||
-      user_email.empty()) {
-    return -1;
-  }
-  for (auto& code : support_access_codes) {
-    if (code.length() != 12) {
-      LOG(ERROR) << "Invalid support access code found (must be 12 digits): "
-                 << code;
-      return -1;
-    }
+  // Validate required arguments
+  if (device_id.empty() || access_code.empty()) {
+    PrintUsage();
+    return 1;
   }
 
-  // Need to prime the client OS version value for linux to prevent IO on the
-  // network thread. base::GetLinuxDistro() caches the result.
+  // QuickDesk: No length validation for device_id and access_code
+  // Host uses: access_code = device_id + host_secret
+  // So access_code can be longer than 5 characters
+
+  // Initialize logging
+  remoting::InitHostLogging();
+
 #if BUILDFLAG(IS_LINUX)
+  // Required on Linux to avoid DCHECK failures
   base::GetLinuxDistro();
 #endif
 
-  mojo::core::Init();
-  base::SingleThreadTaskExecutor io_task_executor(base::MessagePumpType::IO);
+  CLIENT_LOG << "========================================";
+  CLIENT_LOG << "QuickDesk Client Starting";
+  CLIENT_LOG << "========================================";
+  CLIENT_LOG << "Device ID: " << device_id;
+  CLIENT_LOG << "Server URL: " << server_url;
+
   base::ThreadPoolInstance::CreateAndStartWithDefaultParams("QuickDeskClient");
 
-  scoped_refptr<net::URLRequestContextGetter> url_request_context_getter(
-      new remoting::URLRequestContextGetter(io_task_executor.task_runner()));
-  network::TransitionalURLLoaderFactoryOwner url_loader_factory_owner(
-      url_request_context_getter, /*is_trusted=*/false);
+  mojo::core::Init();
 
-  for (auto& code : support_access_codes) {
-    CLIENT_LOG << "Creating QuickDesk client for support host: " << code;
+  base::Thread ipc_thread("IPC thread");
+  ipc_thread.StartWithOptions(
+      base::Thread::Options(base::MessagePumpType::IO, 0));
 
-    base::RunLoop run_loop;
+  mojo::core::ScopedIPCSupport ipc_support(
+      ipc_thread.task_runner(),
+      mojo::core::ScopedIPCSupport::ShutdownPolicy::CLEAN);
 
-    remoting::LoggingFrameConsumer frame_consumer;
+  // Create task executor BEFORE NetworkChangeNotifier
+  base::SingleThreadTaskExecutor io_task_executor(base::MessagePumpType::IO);
 
-    remoting::QuickDeskClient quickdesk_client(
-        base::BindPostTask(io_task_executor.task_runner(),
-                           run_loop.QuitClosure()),
-        &frame_consumer, url_loader_factory_owner.GetURLLoaderFactory());
+  std::unique_ptr<net::NetworkChangeNotifier> network_change_notifier(
+      net::NetworkChangeNotifier::CreateIfNeeded());
 
-    CLIENT_LOG << "Starting session for support host: " << code;
-    quickdesk_client.StartSession(code, {access_token, user_email});
+  base::RunLoop run_loop;
 
-    // Allow the client to remain connected for a while before disconnecting.
-    io_task_executor.task_runner()->PostDelayedTask(
-        FROM_HERE,
-        base::BindOnce(&remoting::QuickDeskClient::StopSession,
-                       quickdesk_client.GetWeakPtr()),
-        base::Seconds(20));
+  remoting::LoggingFrameConsumer frame_consumer;
 
-    CLIENT_LOG << "Running the session for up to 20 seconds...";
-    run_loop.Run();
+  remoting::QuickDeskClient quickdesk_client(
+      run_loop.QuitClosure(), &frame_consumer,
+      base::MakeRefCounted<network::WeakWrapperSharedURLLoaderFactory>(
+          nullptr));
 
-    CLIENT_LOG << "Tearing down QuickDesk client for support host: " << code;
-  }
-  // Block until tasks blocking shutdown have completed their execution.
-  base::ThreadPoolInstance::Get()->Shutdown();
+  // Quit handler for Ctrl+C
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(&remoting::QuickDeskClient::StopSession,
+                     quickdesk_client.GetWeakPtr()),
+      base::Seconds(300));  // Auto-quit after 5 minutes
+
+  CLIENT_LOG << "Starting QuickDesk client session...";
+  quickdesk_client.StartSession(device_id, access_code, server_url);
+
+  run_loop.Run();
+
+  CLIENT_LOG << "========================================";
+  CLIENT_LOG << "QuickDesk Client Stopped";
+  CLIENT_LOG << "========================================";
 
   return 0;
 }
