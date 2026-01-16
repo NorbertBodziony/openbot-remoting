@@ -360,26 +360,12 @@ void QuickDeskNativeMessagingHost::ProcessConnect(base::Value::Dict message,
 
   // Create the QuickDesk host and start connecting.
   quickdesk_host_ = factory_->CreateQuickDeskHost();
-  quickdesk_host_->set_authorized_helper(authorized_helper);
+
+  // QuickDesk: Skip authorized_helper (not needed)
 
   auto dialog_style = QuickDeskConfirmationDialog::DialogStyle::kConsumer;
   base::TimeDelta connection_auto_accept_timeout;
-#if BUILDFLAG(IS_CHROMEOS) || !defined(NDEBUG)
-  if (is_enterprise_admin_user) {
-    auto chromeos_enterprise_params =
-        ChromeOsEnterpriseParams::FromDict(message);
-    connection_auto_accept_timeout =
-        chromeos_enterprise_params.connection_auto_accept_timeout;
-    quickdesk_host_->set_chrome_os_enterprise_params(
-        std::move(chromeos_enterprise_params));
-
-    dialog_style = QuickDeskConfirmationDialog::DialogStyle::kEnterprise;
-
-    if (reconnect_params.has_value()) {
-      quickdesk_host_->set_reconnect_params(std::move(*reconnect_params));
-    }
-  }
-#endif
+  // QuickDesk: Skip ChromeOS enterprise params (not needed)
 
   quickdesk_host_->Connect(host_context_->Copy(), std::move(policies),
                        std::make_unique<QuickDeskConfirmationDialogFactory>(

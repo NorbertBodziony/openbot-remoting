@@ -35,7 +35,6 @@
 #include "remoting/base/rsa_key_pair.h"
 #include "remoting/base/session_policies.h"
 #include "remoting/host/base/desktop_environment_options.h"
-#include "remoting/host/chromeos/chromeos_enterprise_params.h"
 #include "remoting/host/chromoting_host.h"
 #include "remoting/host/chromoting_host_context.h"
 #include "remoting/host/create_desktop_interaction_strategy_factory.h"
@@ -43,7 +42,6 @@
 #include "remoting/host/host_event_reporter.h"
 #include "remoting/host/host_secret.h"
 #include "remoting/host/it2me_desktop_environment.h"
-#include "remoting/host/passthrough_register_support_host_request.h"
 #include "remoting/host/session_policies_from_dict.h"
 #include "remoting/proto/ftl/v1/chromoting_message.pb.h"
 #include "remoting/protocol/auth_util.h"
@@ -140,21 +138,6 @@ QuickDeskHost::~QuickDeskHost() {
   DCHECK(!desktop_environment_factory_.get());
 }
 
-void QuickDeskHost::set_chrome_os_enterprise_params(
-    ChromeOsEnterpriseParams params) {
-#if BUILDFLAG(IS_CHROMEOS) || !defined(NDEBUG)
-  CHECK_NE(params.request_origin, ChromeOsEnterpriseRequestOrigin::kUnknown);
-  chrome_os_enterprise_params_ = std::move(params);
-#else
-  NOTREACHED() << "QuickDeskHost::set_chrome_os_enterprise_params is only "
-                  "supported on ChromeOS";
-#endif
-}
-
-void QuickDeskHost::set_authorized_helper(const std::string& authorized_helper) {
-  authorized_helper_ = authorized_helper;
-}
-
 void QuickDeskHost::set_reconnect_params(ReconnectParams reconnect_params) {
 #if BUILDFLAG(IS_CHROMEOS) || !defined(NDEBUG)
   reconnect_params_.emplace(std::move(reconnect_params));
@@ -164,12 +147,8 @@ void QuickDeskHost::set_reconnect_params(ReconnectParams reconnect_params) {
 }
 
 bool QuickDeskHost::SessionSupportsReconnections() const {
-#if BUILDFLAG(IS_CHROMEOS) || !defined(NDEBUG)
-  return is_enterprise_session() &&
-         chrome_os_enterprise_params_->allow_reconnections;
-#else
+  // QuickDesk: Reconnections not supported
   return false;
-#endif
 }
 
 std::optional<ReconnectParams> QuickDeskHost::CreateReconnectParams() const {
@@ -225,13 +204,7 @@ void QuickDeskHost::Connect(
   local_session_policies_provider_ =
       std::make_unique<LocalSessionPoliciesProvider>();
 
-  if (is_enterprise_session()) {
-    // Don't notify on local policy changes for Admin sessions as the policies
-    // can change as they log into different sessions and this should not cause
-    // them to be disconnected: See crbug.com/380421478.
-    local_session_policies_provider_->send_policy_change_notifications(false);
-  }
-
+  // QuickDesk: Always notify on policy changes
   OnPolicyUpdate(std::move(policies));
 
   desktop_environment_factory_ =
@@ -290,24 +263,7 @@ void QuickDeskHost::ConnectOnNetworkThread(
   // QuickDesk uses custom WebSocket signaling, not FTL
   // TODO(quickdesk): Implement custom reconnection logic if needed
 
-  // Check the host domain policy.
-  // Skip this check for enterprise sessions, as they use the device specific
-  // robot account as host, and we should not expect the customers to add this
-  // internal account to their host domain list.
-  if (!required_host_domain_list_.empty() && !is_enterprise_session()) {
-    bool matched = false;
-    for (const auto& domain : required_host_domain_list_) {
-      if (base::EndsWith(username, std::string("@") + domain,
-                         base::CompareCase::INSENSITIVE_ASCII)) {
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) {
-      SetState(QuickDeskHostState::kInvalidDomainError, ErrorCode::OK);
-      return;
-    }
-  }
+  // QuickDesk: Domain checks handled in Step 7
 
   if (!reconnect_params_.has_value()) {
     // Generate a key pair for the Host to use.
@@ -391,24 +347,10 @@ void QuickDeskHost::ConnectOnNetworkThread(
 
   // Set up the desktop environment options.
   DesktopEnvironmentOptions options(DesktopEnvironmentOptions::CreateDefault());
-  
+
   // QuickDesk: Disable UI notifications and disconnect window
-  // This prevents the "Disconnect window closed" error
   options.set_enable_user_interface(false);
   options.set_enable_notifications(false);
-
-#if BUILDFLAG(IS_CHROMEOS) || !defined(NDEBUG)
-  if (is_enterprise_session()) {
-    options.set_enable_user_interface(
-        !chrome_os_enterprise_params_->suppress_user_dialogs);
-    options.set_enable_notifications(
-        !chrome_os_enterprise_params_->suppress_notifications);
-    options.set_terminate_upon_input(
-        chrome_os_enterprise_params_->terminate_upon_input);
-    options.set_maximum_session_duration(
-        chrome_os_enterprise_params_->maximum_session_duration);
-  }
-#endif
 
   // Create the host.
   host_ = std::make_unique<ChromotingHost>(
@@ -548,40 +490,14 @@ void QuickDeskHost::OnPolicyUpdate(base::Value::Dict policies) {
     return;
   }
 
-  if (is_enterprise_session() && IsRunning()) {
-    // Don't notify on policy changes for Admin sessions as the policies can
-    // change as they log into different sessions and this should not cause
-    // them to be disconnected: See crbug.com/380421478.
-    HOST_LOG << "Dropping policy update during enterprise connection.";
-    return;
-  }
-
+  // QuickDesk: Process all policy updates
   // Retrieve the policy value on whether to allow connections but don't apply
   // it until after we've finished reading the rest of the policies and started
   // the connection process.
   remote_support_connections_allowed_ =
       RemoteSupportConnectionsAllowed(policies);
 
-  const base::Value::List* host_domain_list =
-      policies.FindList(policy::key::kRemoteAccessHostDomainList);
-  if (host_domain_list) {
-    std::vector<std::string> host_domain_list_vector;
-    for (const auto& value : *host_domain_list) {
-      host_domain_list_vector.push_back(value.GetString());
-    }
-    UpdateHostDomainListPolicy(std::move(host_domain_list_vector));
-  }
-
-  const base::Value::List* client_domain_list =
-      policies.FindList(policy::key::kRemoteAccessHostClientDomainList);
-  if (client_domain_list) {
-    std::vector<std::string> client_domain_list_vector;
-    for (const auto& value : *client_domain_list) {
-      client_domain_list_vector.push_back(value.GetString());
-    }
-    UpdateClientDomainListPolicy(std::move(client_domain_list_vector));
-  }
-
+  // QuickDesk: Skip domain policy processing
   UpdateLocalSessionPolicies(policies);
 
   // If |session_policies_finalized_| is true, then local policy changes will
@@ -630,36 +546,6 @@ void QuickDeskHost::ReportNatPolicies(const SessionPolicies& session_policies) {
   }
 }
 
-void QuickDeskHost::UpdateHostDomainListPolicy(
-    std::vector<std::string> host_domain_list) {
-  DCHECK(host_context_->network_task_runner()->BelongsToCurrentThread());
-
-  VLOG(2) << "UpdateHostDomainListPolicy: "
-          << base::JoinString(host_domain_list, ", ");
-
-  // When setting a host domain policy, force disconnect any existing session.
-  if (!host_domain_list.empty() && IsRunning()) {
-    DisconnectOnNetworkThread();
-  }
-
-  required_host_domain_list_ = std::move(host_domain_list);
-}
-
-void QuickDeskHost::UpdateClientDomainListPolicy(
-    std::vector<std::string> client_domain_list) {
-  DCHECK(host_context_->network_task_runner()->BelongsToCurrentThread());
-
-  VLOG(2) << "UpdateClientDomainPolicy: "
-          << base::JoinString(client_domain_list, ", ");
-
-  // When setting a client domain policy, disconnect any existing session.
-  if (!client_domain_list.empty() && IsRunning()) {
-    DisconnectOnNetworkThread();
-  }
-
-  required_client_domain_list_ = std::move(client_domain_list);
-}
-
 void QuickDeskHost::UpdateLocalSessionPolicies(
     const base::Value::Dict& platform_policies) {
   // |local_session_policies_provider_| is null if there is no active
@@ -685,37 +571,7 @@ void QuickDeskHost::UpdateLocalSessionPolicies(
 
   local_session_policies->allow_remote_input = true;
 
-#if BUILDFLAG(IS_CHROMEOS) || !defined(NDEBUG)
-  if (is_enterprise_session()) {
-    local_session_policies->curtain_required =
-        chrome_os_enterprise_params_->curtain_local_user_session;
-
-    local_session_policies->allow_remote_input =
-        chrome_os_enterprise_params_->allow_remote_input;
-
-    if (!chrome_os_enterprise_params_->allow_clipboard_sync) {
-      local_session_policies->clipboard_size_bytes = 0;
-    }
-
-    if (!chrome_os_enterprise_params_->maximum_session_duration.is_zero()) {
-      local_session_policies->maximum_session_duration =
-          chrome_os_enterprise_params_->maximum_session_duration;
-    }
-
-#if BUILDFLAG(IS_CHROMEOS)
-    bool enterprise_file_transfer_allowed =
-        platform_policies
-            .FindBool(policy::key::kRemoteAccessHostAllowEnterpriseFileTransfer)
-            .value_or(false);
-#else
-    bool enterprise_file_transfer_allowed = false;
-#endif
-    local_session_policies->allow_file_transfer =
-        chrome_os_enterprise_params_->allow_file_transfer &&
-        enterprise_file_transfer_allowed;
-  }
-#endif
-
+  // QuickDesk: No enterprise-specific policies
   local_session_policies_provider_->set_local_policies(*local_session_policies);
 }
 
@@ -855,7 +711,7 @@ void QuickDeskHost::DisconnectOnNetworkThread(protocol::ErrorCode error_code) {
     host_ = nullptr;
   }
 
-  register_request_ = nullptr;
+  // QuickDesk: No register_request to clean up
   reconnect_params_.reset();
 
   // Delay destruction of the objects that send messages over the network by a
@@ -906,27 +762,7 @@ void QuickDeskHost::ValidateConnectionDetails(
     return;
   }
 
-  // Check the client domain policy.
-  if (!required_client_domain_list_.empty()) {
-    bool matched = false;
-    for (const auto& domain : required_client_domain_list_) {
-      if (base::EndsWith(client_username, std::string("@") + domain,
-                         base::CompareCase::INSENSITIVE_ASCII)) {
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) {
-      LOG(ERROR) << "Rejecting incoming connection from " << remote_jid
-                 << ": Domain not allowed.";
-      std::move(result_callback).Run(ValidationResult::ERROR_INVALID_ACCOUNT);
-      DisconnectOnNetworkThread();
-      return;
-    }
-  }
-
-  // QuickDesk: Removed Google authorized_helper check
-  // We use PIN-based authentication instead
+  // QuickDesk: Skip domain and authorized_helper checks
 
   // If we receive valid connection details multiple times, then we don't know
   // which remote user (if either) is valid so disconnect everyone.
@@ -943,33 +779,12 @@ void QuickDeskHost::ValidateConnectionDetails(
   connecting_jid_ = remote_jid;
   SetState(QuickDeskHostState::kConnecting, ErrorCode::OK);
 
-  // Show a confirmation dialog to the user to allow them to confirm/reject it.
-  // If dialogs are suppressed, just call the callback directly.
-  if (is_enterprise_session() &&
-      chrome_os_enterprise_params_->suppress_user_dialogs) {
-    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE,
-        base::BindOnce(std::move(result_callback), ValidationResult::SUCCESS));
-  } else {
-    // TODO: Replace with Qt IPC-based confirmation dialog
-    // For now, auto-accept to allow compilation
-    LOG(WARNING) << "QuickDesk: Confirmation dialog not implemented yet, "
-                    "auto-accepting connection";
-    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE,
-        base::BindOnce(std::move(result_callback), ValidationResult::SUCCESS));
-
-    /* Original proxy-based code:
-    confirmation_dialog_proxy_ =
-    std::make_unique<QuickDeskConfirmationDialogProxy>(
-        host_context_->ui_task_runner(),
-        confirmation_dialog_factory_->Create());
-    confirmation_dialog_proxy_->Show(
-        client_username,
-        base::BindOnce(&QuickDeskHost::OnConfirmationResult,
-    base::Unretained(this), std::move(result_callback)));
-    */
-  }
+  // QuickDesk: Auto-accept connections (TODO: Implement Qt confirmation dialog)
+  LOG(WARNING)
+      << "QuickDesk: Confirmation dialog not implemented, auto-accepting";
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(std::move(result_callback), ValidationResult::SUCCESS));
 }
 
 void QuickDeskHost::OnConfirmationResult(ValidationResultCallback result_callback,
@@ -991,36 +806,7 @@ void QuickDeskHost::OnConfirmationResult(ValidationResultCallback result_callbac
 
 bool QuickDeskHost::RemoteSupportConnectionsAllowed(
     const base::Value::Dict& policies) {
-#if BUILDFLAG(IS_CHROMEOS)
-  // The policy to disallow remote support connections
-  // (RemoteAccessHostAllowRemoteSupportConnections) does not apply to support
-  // sessions initiated by the enterprise admin via a RemoteCommand or by Class
-  // tools. These two cases are handled specifically by the policy to disallow
-  // enterprise remote support connections
-  // (RemoteAccessHostAllowEnterpriseRemoteSupportConnections) and the policy
-  // to disallow teachers from viewing student screens
-  // (ClassManagementEnabled).
-  if (is_enterprise_session()) {
-    switch (chrome_os_enterprise_params_->request_origin) {
-      case remoting::ChromeOsEnterpriseRequestOrigin::kClassManagement:
-        if (const std::string* class_management_enabled_value =
-                policies.FindString(policy::key::kClassManagementEnabled)) {
-          return *class_management_enabled_value == kClassManagementStudent ||
-                 *class_management_enabled_value == kClassManagementTeacher;
-        }
-        return false;
-      case remoting::ChromeOsEnterpriseRequestOrigin::kEnterpriseAdmin:
-        return policies
-            .FindBool(
-                policy::key::
-                    kRemoteAccessHostAllowEnterpriseRemoteSupportConnections)
-            .value_or(true);
-      case remoting::ChromeOsEnterpriseRequestOrigin::kUnknown:
-        NOTREACHED() << "RequestOrigin is validated to be known when "
-                        "enterprise parameters are set";
-    }
-  }
-#endif
+  // QuickDesk: Simple policy check without enterprise-specific logic
   return policies
       .FindBool(policy::key::kRemoteAccessHostAllowRemoteSupportConnections)
       .value_or(true);

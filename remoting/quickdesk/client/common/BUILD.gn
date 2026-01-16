@@ -19,7 +19,6 @@ source_set("common") {
     "//components/webrtc:thread_wrapper",
     "//net",
     "//remoting/base",
-    "//remoting/base:authorization",
     "//remoting/proto/remoting/v1:host_info_proto",
     "//remoting/proto/remoting/v1:remote_support_host_messages",
     "//remoting/protocol",

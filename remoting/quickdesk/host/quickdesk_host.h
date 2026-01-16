@@ -18,9 +18,7 @@
 #include "remoting/base/errors.h"
 #include "remoting/base/local_session_policies_provider.h"
 #include "remoting/base/session_policies.h"
-#include "remoting/host/chromeos/chromeos_enterprise_params.h"
 #include "remoting/host/host_status_observer.h"
-#include "remoting/host/register_support_host_request.h"
 #include "remoting/protocol/errors.h"
 #include "remoting/protocol/validating_authenticator.h"
 #include "remoting/quickdesk/host/quickdesk_confirmation_dialog.h"
@@ -80,24 +78,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
 
   QuickDeskHost(const QuickDeskHost&) = delete;
   QuickDeskHost& operator=(const QuickDeskHost&) = delete;
-
-  // Session parameters provided by the remote command infrastructure when the
-  // session is started from the admin console for a managed Chrome OS device.
-  void set_chrome_os_enterprise_params(ChromeOsEnterpriseParams params);
-  // Callers should call is_enterprise_session() first to ensure the params are
-  // present and retrievable.
-  const ChromeOsEnterpriseParams& chrome_os_enterprise_params() const {
-    return *chrome_os_enterprise_params_;
-  }
-  // Indicates whether this support session was initiated by the admin console
-  // for a managed Chrome OS device.
-  bool is_enterprise_session() const {
-    return chrome_os_enterprise_params_.has_value();
-  }
-
-  // If set, only |authorized_helper| will be allowed to connect to this host.
-  void set_authorized_helper(const std::string& authorized_helper);
-  const std::string& authorized_helper() const { return authorized_helper_; }
 
   // If set, the host will use `reconnect_params` instead of registering with
   // the Directory service and generating new IDs and such.
@@ -184,9 +164,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   void ReportNatPolicies(const SessionPolicies& session_policies);
 
   // Handlers for domain policies.
-  void UpdateHostDomainListPolicy(std::vector<std::string> host_domain_list);
-  void UpdateClientDomainListPolicy(
-      std::vector<std::string> client_domain_list);
   void UpdateLocalSessionPolicies(const base::Value::Dict& platform_policies);
 
   void DisconnectOnNetworkThread(
@@ -224,7 +201,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
 
   std::string device_id_;  // QuickDesk device ID
   scoped_refptr<RsaKeyPair> host_key_pair_;
-  std::unique_ptr<RegisterSupportHostRequest> register_request_;
   std::unique_ptr<DesktopEnvironmentFactory> desktop_environment_factory_;
   std::unique_ptr<HostEventLogger> host_event_logger_;
   std::unique_ptr<LocalSessionPoliciesProvider>
@@ -254,19 +230,6 @@ class QuickDeskHost : public base::RefCountedThreadSafe<QuickDeskHost>,
   // `true` rather than nullopt.
   std::optional<bool> last_reported_nat_traversal_enabled_ = false;
   std::optional<bool> last_reported_relay_connections_allowed_ = false;
-
-  // Set when the session was initiated for a managed Chrome OS device by an
-  // admin using the admin console.
-  std::optional<ChromeOsEnterpriseParams> chrome_os_enterprise_params_;
-
-  // Only the username stored in |authorized_helper_| will be allowed to connect
-  // to this host instance, if set. Note: setting this value does not override
-  // any applicable Enterprise policies or other constraints.
-  std::string authorized_helper_;
-
-  // The client and host domain policy setting.
-  std::vector<std::string> required_client_domain_list_;
-  std::vector<std::string> required_host_domain_list_;
 
   // Stores the remote support connections allowed policy value.
   bool remote_support_connections_allowed_ = true;

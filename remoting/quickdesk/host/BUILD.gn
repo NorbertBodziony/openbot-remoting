@@ -73,7 +73,6 @@ source_set("common") {
     "//mojo/core/embedder",
     "//net",
     "//remoting/base",
-    "//remoting/base:authorization",
     "//remoting/host:common",
     "//remoting/host/base",
     "//remoting/host/native_messaging",
