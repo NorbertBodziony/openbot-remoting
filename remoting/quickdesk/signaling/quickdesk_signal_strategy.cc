@@ -4,6 +4,7 @@
 
 #include "remoting/quickdesk/signaling/quickdesk_signal_strategy.h"
 
+#include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -200,9 +201,7 @@ bool QuickDeskSignalStrategy::SendStanza(
   // Native Client and Native Host both understand Jingle XML
   // Web Client support will require conversion, but that's for future
   
-  base::span<const uint8_t> data_span(
-      reinterpret_cast<const uint8_t*>(jingle_xml.data()), 
-      jingle_xml.size());
+  const auto data_span = base::as_byte_span(jingle_xml);
   size_t actually_written_bytes = 0;
   MojoResult result = send_stream_->WriteData(
       data_span,
@@ -251,9 +250,7 @@ bool QuickDeskSignalStrategy::SendMessage(
     LOG(INFO) << "Converted to WebRTC JSON: " << webrtc_json.substr(0, 200) << "...";
 
     // Write to data pipe using new Mojo API
-    base::span<const uint8_t> data_span(
-        reinterpret_cast<const uint8_t*>(webrtc_json.data()), 
-        webrtc_json.size());
+    const auto data_span = base::as_byte_span(webrtc_json);
     size_t actually_written_bytes = 0;
     MojoResult result = send_stream_->WriteData(
         data_span,

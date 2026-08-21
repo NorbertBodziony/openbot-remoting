@@ -293,33 +293,8 @@ void QuickDeskHost::ConnectOnNetworkThread(
     host_secret_ = reconnect_params_->host_secret;
   }
 
-  // QuickDesk: Create ICE config with custom TURN server
-  protocol::IceConfig quickdesk_ice_config;
-  quickdesk_ice_config.expiration_time = base::Time::Now() + base::Hours(24);
-  
-  // Add QuickDesk TURN server
-  std::string turn_url = "turn:115.190.196.189:3478";
-  std::string turn_username = "qfturn";
-  std::string turn_password = "iunngalgag";
-  
-  if (quickdesk_ice_config.AddServer(turn_url, turn_username, turn_password)) {
-    LOG(INFO) << "✅ TURN server configured: " << turn_url;
-  } else {
-    LOG(ERROR) << "⚠️ Failed to add TURN server: " << turn_url;
-  }
-  
-  // Merge with any existing ice_config
-  if (!ice_config.is_null()) {
-    LOG(INFO) << "Merging existing ICE config with QuickDesk TURN server";
-    // Copy STUN servers from existing config
-    for (const auto& stun_server : ice_config.stun_servers) {
-      quickdesk_ice_config.stun_servers.push_back(stun_server);
-    }
-    // Copy TURN servers from existing config
-    for (const auto& turn_server : ice_config.turn_servers) {
-      quickdesk_ice_config.turn_servers.push_back(turn_server);
-    }
-  }
+  // OpenBot: Use only server-issued ICE servers. Do not embed relay credentials.
+  protocol::IceConfig quickdesk_ice_config = ice_config;
 
   auto ice_config_fetcher = std::make_unique<protocol::IceConfigFetcherDefault>(
       host_context_->url_loader_factory(), nullptr);  // QuickDesk: No OAuth token needed

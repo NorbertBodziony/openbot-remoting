@@ -8,6 +8,8 @@ import("//remoting/remoting_locales.gni")
 import("//remoting/remoting_options.gni")
 import("//remoting/remoting_version.gni")
 
+quickdesk_host_bundle_id = "app.openbot.quickdesk-host"
+
 if (is_win) {
   import("//remoting/host/predefines_win.gni")
 }
@@ -249,8 +251,8 @@ if (!is_chromeos && enable_remoting_host) {
       sources = [ "quickdesk_native_messaging_host_entry_point.cc" ]
 
       deps = [
+        ":main",
         ":main_headers",
-        "//remoting/host:remoting_core",
       ]
 
       if (is_mac) {

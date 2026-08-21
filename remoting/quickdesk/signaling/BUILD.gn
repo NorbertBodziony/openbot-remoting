@@ -25,6 +25,7 @@ source_set("quickdesk_signal_strategy") {
     "//remoting/proto/ftl/v1:ftl_messages",
     "//remoting/protocol",
     "//remoting/signaling",
+    "//services/cert_verifier/public/mojom",
     "//services/network:network_service",
     "//services/network/public/cpp",
     "//services/network/public/mojom",
